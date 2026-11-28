@@ -3,7 +3,7 @@
 Prototype is scored on five weighted criteria. Tick items as they are built and
 verified, and use this file to plan the demo video.
 
-Last updated: <date>
+Last updated: <27-11-2026>
 
 ## 1. Gemini Enterprise capability (25%)
 
@@ -68,7 +68,7 @@ Unclear what this requires; confirm with the organizers before Dec 3.
 
 ## Submission checklist (Dec 6)
 
-- [ ] Demo video link
+- [ ] Demo video link 
 - [ ] Repo link, with no secrets committed
 - [ ] Hosted prototype link (if required)
 - [ ] Any form or one-pager the portal asks for
