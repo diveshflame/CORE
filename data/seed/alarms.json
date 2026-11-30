@@ -1,0 +1,106 @@
+[
+  {
+    "alarm_code": "E-914",
+    "machine_id": "K-402",
+    "title": "Spindle inverter overcurrent",
+    "description": "Spindle inverter tripped on instantaneous overcurrent; bearings locked.",
+    "severity": "P1",
+    "loto_procedure_id": "E-12",
+    "is_active": true,
+    "sensor_readings": {
+      "current_a": {
+        "value": 84.2,
+        "limit": 48.0,
+        "unit": "A"
+      },
+      "rms_vibration_mms": {
+        "value": 8.4,
+        "limit": 4.5,
+        "unit": "mm/s"
+      },
+      "bearing_temp_c": {
+        "value": 112.0,
+        "nominal": 65.0,
+        "unit": "C"
+      }
+    }
+  },
+  {
+    "alarm_code": "E-912",
+    "machine_id": "K-402",
+    "title": "Spindle coolant flow low / thermal warning",
+    "description": "Spindle cooling circuit flow dropped below nominal threshold causing elevated bearing housing temperature.",
+    "severity": "P2",
+    "loto_procedure_id": "E-12",
+    "is_active": false,
+    "sensor_readings": {
+      "current_a": {
+        "value": 41.0,
+        "limit": 48.0,
+        "unit": "A"
+      },
+      "rms_vibration_mms": {
+        "value": 2.4,
+        "limit": 4.5,
+        "unit": "mm/s"
+      },
+      "bearing_temp_c": {
+        "value": 88.0,
+        "nominal": 65.0,
+        "unit": "C"
+      }
+    }
+  },
+  {
+    "alarm_code": "E-914",
+    "machine_id": "K-405",
+    "title": "Spindle inverter overcurrent",
+    "description": "High-velocity spindle inverter tripped on overcurrent during finishing pass.",
+    "severity": "P1",
+    "loto_procedure_id": "E-12",
+    "is_active": false,
+    "sensor_readings": {
+      "current_a": {
+        "value": 79.5,
+        "limit": 52.0,
+        "unit": "A"
+      },
+      "rms_vibration_mms": {
+        "value": 7.9,
+        "limit": 4.5,
+        "unit": "mm/s"
+      },
+      "bearing_temp_c": {
+        "value": 106.0,
+        "nominal": 68.0,
+        "unit": "C"
+      }
+    }
+  },
+  {
+    "alarm_code": "E-410",
+    "machine_id": "M-201",
+    "title": "X-axis servo overload",
+    "description": "X-axis servo drive exceeded torque limit due to belt slip or mechanical binding.",
+    "severity": "P2",
+    "loto_procedure_id": "E-07",
+    "is_active": false,
+    "sensor_readings": {
+      "current_a": {
+        "value": 44.0,
+        "limit": 36.0,
+        "unit": "A"
+      },
+      "rms_vibration_mms": {
+        "value": 5.2,
+        "limit": 4.0,
+        "unit": "mm/s"
+      },
+      "bearing_temp_c": {
+        "value": 64.0,
+        "nominal": 60.0,
+        "unit": "C"
+      }
+    }
+  }
+]

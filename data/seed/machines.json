@@ -1,0 +1,59 @@
+[
+  {
+    "id": "K-402",
+    "name": "CNC K-402",
+    "machine_type": "CNC Turning Center",
+    "model": "K-Series 4000 Precision Lathe",
+    "location": "Bay 08-B",
+    "status": "DOWN",
+    "downtime_cost_per_min": 4200.0,
+    "loto_procedure_id": "E-12",
+    "spindle_specs": {
+      "max_rpm": 12000,
+      "current_limit_a": 48.0,
+      "vibration_limit_mms": 4.5,
+      "bearing_temp_nominal_c": 65.0,
+      "cartridge_torque_nm": 72,
+      "puller_tool": "PUL-402",
+      "primary_bearing_part": "SKF-7014",
+      "seal_part": "SR-402"
+    }
+  },
+  {
+    "id": "K-405",
+    "name": "CNC K-405",
+    "machine_type": "CNC Turning Center",
+    "model": "K-Series 4000 High-Velocity Lathe",
+    "location": "Bay 08-C",
+    "status": "RUNNING",
+    "downtime_cost_per_min": 3800.0,
+    "loto_procedure_id": "E-12",
+    "spindle_specs": {
+      "max_rpm": 16000,
+      "current_limit_a": 52.0,
+      "vibration_limit_mms": 4.5,
+      "bearing_temp_nominal_c": 68.0,
+      "cartridge_torque_nm": 72,
+      "puller_tool": "PUL-402",
+      "primary_bearing_part": "SKF-7014-HV",
+      "seal_part": "SR-402"
+    }
+  },
+  {
+    "id": "M-201",
+    "name": "CNC Mill M-201",
+    "machine_type": "CNC Vertical Machining Center",
+    "model": "M-Series 2000 VMC",
+    "location": "Bay 03-A",
+    "status": "RUNNING",
+    "downtime_cost_per_min": 2600.0,
+    "loto_procedure_id": "E-07",
+    "spindle_specs": {
+      "max_rpm": 10000,
+      "current_limit_a": 36.0,
+      "vibration_limit_mms": 4.0,
+      "bearing_temp_nominal_c": 60.0,
+      "axis_drive_belt_part": "BLT-550"
+    }
+  }
+]

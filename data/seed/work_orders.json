@@ -1,0 +1,52 @@
+[
+  {
+    "id": "WO-8821",
+    "machine_id": "K-402",
+    "alarm_code": "E-914",
+    "title": "Express spindle bearing pack replacement (Incident #8821)",
+    "priority": "P1",
+    "status": "COMPLETED",
+    "assignee": "M. Vasquez (#4091)",
+    "recommended_option": "Option A: Express bearing assembly replacement & inverter gate reset",
+    "estimated_recovery_min": 35,
+    "loto_procedure_id": "E-12",
+    "parts_requested": [
+      {"part_number": "SKF-7014", "quantity": 1},
+      {"part_number": "SR-402", "quantity": 1}
+    ],
+    "execution_steps": [
+      {"step": 1, "instruction": "Zero-energy verification (LOTO #E-12)", "completed": true},
+      {"step": 2, "instruction": "Extract quick-release cartridge. Torque 72 Nm, Tool #PUL-402", "completed": true},
+      {"step": 3, "instruction": "Seat pre-calibrated ceramic bearing pack (SKF-7014) and Viton seal (SR-402)", "completed": true},
+      {"step": 4, "instruction": "Inverter gate reset & 1,000 RPM test sweep", "completed": true}
+    ],
+    "sources": ["INC-8821", "LOTO-E-12", "INV-SKF-7014"],
+    "created_at": "2026-08-14T14:25:00Z",
+    "approved_at": "2026-08-14T14:27:00Z",
+    "approved_by": "K. Nakamura (Shift Supervisor)"
+  },
+  {
+    "id": "WO-8712",
+    "machine_id": "K-402",
+    "alarm_code": "E-912",
+    "title": "Spindle coolant inline filter replacement (Incident #8712)",
+    "priority": "P2",
+    "status": "COMPLETED",
+    "assignee": "M. Vasquez (#4091)",
+    "recommended_option": "Replace clogged inline coolant filter CF-210 and flush loop",
+    "estimated_recovery_min": 25,
+    "loto_procedure_id": "E-12",
+    "parts_requested": [
+      {"part_number": "CF-210", "quantity": 1}
+    ],
+    "execution_steps": [
+      {"step": 1, "instruction": "Zero-energy verification (LOTO #E-12)", "completed": true},
+      {"step": 2, "instruction": "Drain and flush spindle coolant circuit", "completed": true},
+      {"step": 3, "instruction": "Install inline filter CF-210 and verify flow rate", "completed": true}
+    ],
+    "sources": ["INC-8712", "LOTO-E-12", "INV-CF-210"],
+    "created_at": "2026-04-19T18:48:00Z",
+    "approved_at": "2026-04-19T18:50:00Z",
+    "approved_by": "K. Nakamura (Shift Supervisor)"
+  }
+]

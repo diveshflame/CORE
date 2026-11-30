@@ -1,0 +1,92 @@
+[
+  {
+    "incident_number": 8821,
+    "machine_id": "K-402",
+    "alarm_code": "E-914",
+    "occurred_at": "2026-08-14T14:22:00Z",
+    "symptoms": "Spindle drive on CNC K-402 tripped with Alarm E-914. Bearings locked; instantaneous overcurrent 84.2 A (limit 48 A), RMS vibration 8.4 mm/s (limit 4.5 mm/s), bearing temp 112 C (nominal 65 C).",
+    "root_cause": "Spindle front ceramic bearing seizure caused by lubrication breakdown and thermal overload.",
+    "resolution": "Executed LOTO procedure E-12 zero-energy verification. Extracted quick-release cartridge (72 Nm, Tool PUL-402), replaced front ceramic bearing pack (SKF-7014) and Viton seal (SR-402) without dismounting spindle frame, cleared E-914 fault registers via inverter gate reset, and completed 1,000 RPM test sweep.",
+    "parts_used": ["SKF-7014", "SR-402"],
+    "loto_procedure_id": "E-12",
+    "recovery_time_min": 35,
+    "technician": "M. Vasquez (#4091)",
+    "sensor_snapshot": {
+      "current_a": 84.2,
+      "rms_vibration_mms": 8.4,
+      "bearing_temp_c": 112.0
+    }
+  },
+  {
+    "incident_number": 8765,
+    "machine_id": "K-402",
+    "alarm_code": "E-914",
+    "occurred_at": "2026-06-03T09:10:00Z",
+    "symptoms": "CNC K-402 tripped with Alarm E-914 immediately on cold startup. Spindle shaft rotated freely by hand; current spiked to 61.0 A while vibration stayed normal at 1.8 mm/s and bearing temp stayed at 42 C.",
+    "root_cause": "Shorted phase-B IGBT gate driver in spindle inverter (electrical drive fault, bearings undamaged).",
+    "resolution": "Executed LOTO E-12, verified bus capacitor discharge, replaced spindle inverter IGBT gate module (INV-600A), verified phase balance, and ran no-load test sweep.",
+    "parts_used": ["INV-600A"],
+    "loto_procedure_id": "E-12",
+    "recovery_time_min": 140,
+    "technician": "D. Okafor (#4118)",
+    "sensor_snapshot": {
+      "current_a": 61.0,
+      "rms_vibration_mms": 1.8,
+      "bearing_temp_c": 42.0
+    }
+  },
+  {
+    "incident_number": 8712,
+    "machine_id": "K-402",
+    "alarm_code": "E-912",
+    "occurred_at": "2026-04-19T18:45:00Z",
+    "symptoms": "CNC K-402 raised Alarm E-912 thermal warning during heavy roughing. Bearing temp rose to 88 C, current remained within limits at 41.0 A, vibration normal at 2.4 mm/s.",
+    "root_cause": "Clogged inline spindle coolant filter reduced jacket cooling flow.",
+    "resolution": "Executed LOTO E-12, flushed spindle coolant loop, replaced inline filter (CF-210), and verified steady-state bearing temperature returned to 63 C.",
+    "parts_used": ["CF-210"],
+    "loto_procedure_id": "E-12",
+    "recovery_time_min": 25,
+    "technician": "M. Vasquez (#4091)",
+    "sensor_snapshot": {
+      "current_a": 41.0,
+      "rms_vibration_mms": 2.4,
+      "bearing_temp_c": 88.0
+    }
+  },
+  {
+    "incident_number": 8640,
+    "machine_id": "K-405",
+    "alarm_code": "E-914",
+    "occurred_at": "2026-03-11T11:30:00Z",
+    "symptoms": "CNC K-405 tripped with Alarm E-914 during 15,000 RPM finishing pass. High vibration 7.9 mm/s, bearing temp 106 C, overcurrent 79.5 A.",
+    "root_cause": "High-velocity spindle front bearing spalling on K-405.",
+    "resolution": "Executed LOTO E-12, extracted spindle cartridge, installed high-velocity ceramic bearing kit (SKF-7014-HV) and Viton seal (SR-402), reset inverter, and ran vibration acceptance sweep.",
+    "parts_used": ["SKF-7014-HV", "SR-402"],
+    "loto_procedure_id": "E-12",
+    "recovery_time_min": 45,
+    "technician": "L. Alvarez (#4077)",
+    "sensor_snapshot": {
+      "current_a": 79.5,
+      "rms_vibration_mms": 7.9,
+      "bearing_temp_c": 106.0
+    }
+  },
+  {
+    "incident_number": 8590,
+    "machine_id": "M-201",
+    "alarm_code": "E-410",
+    "occurred_at": "2026-02-22T07:15:00Z",
+    "symptoms": "CNC Mill M-201 triggered Alarm E-410 X-axis servo overload with audible slipping and vibration 5.2 mm/s; bearing temp nominal at 64 C.",
+    "root_cause": "Frayed X-axis timing drive belt slipping under rapid traverse load.",
+    "resolution": "Executed LOTO E-07, replaced worn timing belt (BLT-550), set belt tension to spec, and ran axis positioning calibration.",
+    "parts_used": ["BLT-550"],
+    "loto_procedure_id": "E-07",
+    "recovery_time_min": 40,
+    "technician": "D. Okafor (#4118)",
+    "sensor_snapshot": {
+      "current_a": 44.0,
+      "rms_vibration_mms": 5.2,
+      "bearing_temp_c": 64.0
+    }
+  }
+]
