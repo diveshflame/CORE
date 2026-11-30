@@ -46,6 +46,7 @@ cd frontend && npm run build             # succeeds
 ## M1 - Seed data and database | Agent
 
 **Goal:** Local PostgreSQL schema and seed script for machines, alarms, maintenance history, inventory, approved alternates, suppliers, work orders. Include incident #8821 plus 3-4 similar-but-different incidents, SKF-7014 plus one out-of-stock part that has an approved alternate.
+If the database connection fails, write docs/BLOCKED.md and stop. Do not try to install or reconfigure PostgreSQL.
 **Files:** `backend/db/`, `data/seed/`.
 **Done command:**
 ```
@@ -77,6 +78,7 @@ Test asserts: query "E-914 spindle overcurrent" returns a passage from the E-914
 ## M4 - ADK agent | Agent (needs AI Studio key in `.env`)
 
 **Goal:** One root ADK agent with the M2 tools and clear instructions: identify machine and error code (ask if missing), retrieve, investigate, compare options (safety, compatibility, availability, recovery time), recommend with sources, **never** execute actions, draft only. Structured output for the plan: option, recovery time, confidence, parts, sources, steps.
+If the model returns quota or rate-limit errors, wait and retry with backoff; if it persists, write docs/BLOCKED.md and stop.
 **Files:** `backend/agents/`.
 **Done command:**
 ```
