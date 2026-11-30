@@ -54,3 +54,10 @@
 - Notes/assumptions:
   - `POST /api/work-orders/{id}/approve` is the sole approval path and atomically reserves parts in `part_reservations` and increments `inventory.quantity_reserved`; double-approval returns `409 Conflict`.
   - Incident chat sessions are stored in memory in `backend/app/routes/incidents.py` for the prototype, while machines, alarms, inventory, work orders, and reservations persist in PostgreSQL.
+
+## M7 - Dashboard UI - 2026-12-01 01:26
+- Done: Built React + TypeScript technician dashboard in `frontend/src/` implementing all 8 wireframe panels from `docs/PROPOSAL.md`: `IncidentHeader` (machine selector, Bay 08-B, P1 badge, live ticking downtime clock & accruing cost, plant connection badge), `VoicePanel` (mic trigger placeholder for M8, typed input, quick scenario presets, transcript, visible ADK tool-call trace), `FaultEvidence` (sensor bars with threshold markers for current, RMS vibration, and bearing temperature), `RecommendedPlan` (C.O.R.E. finding banner, recovery time/confidence/parts/downtime-saved KPIs, expandable "Compare other options" view, grounded `Sources` badges), `ExecutionSteps` (interactive progress checklist with torque/tool badges), and `ApprovalBar` (human approval gate with live stock, `Request changes`, and `Approve & reserve parts` wired to M6 endpoints). Added `typecheck` script (`tsc -b --noEmit`) to `frontend/package.json`.
+- Command run: `cd frontend && npm run typecheck && npm run lint && npm run build`
+- Result: Pass — `tsc -b --noEmit` clean; `oxlint` found `0 warnings and 0 errors` (12 files); `vite build` succeeded (`24 modules transformed`, `built in 220ms`).
+- Notes/assumptions:
+  - `docs/design/dashboard-wireframe.png` was not present in the repository, so layout and content were matched directly to Section 6 of `docs/PROPOSAL.md`. Ready for human visual review before starting M8 (Voice).
