@@ -22,3 +22,11 @@
 - Notes/assumptions:
   - Fixed a typo in newly authored `tests/test_safety.py` where checking `"approve" not in name` matched `find_approved_alternates` (a required M2 tool); narrowed to checking `approve_work_order` absence and `not name.startswith("approve")`.
   - `search_manuals` currently defaults to `StubManualRetriever` behind the `Retriever` interface; M3 will replace it with PDF extraction + Gemini embeddings local retrieval.
+
+## M3 - Manuals and retrieval (local fallback) - 2026-12-01 00:50
+- Done: Generated 3 multi-page PDF manuals/SOPs in `data/manuals/` (`MAN-K402-ALARMS.pdf`, `SOP-LOTO-E12.pdf`, `SOP-BEARING-REPLACEMENT.pdf`) plus `manifest.json` and reproducible `generate_manuals.py`. Implemented `LocalManualRetriever` (`backend/tools/retrieval/local.py`) behind the `Retriever` interface with `pypdf` per-page extraction and hybrid Gemini embedding (`gemini-embedding-001`) + lexical scoring, wired as the default retriever for `search_manuals`. Added `retriever_backend`, `gemini_model`, and `gemini_embedding_model` config settings in `backend/app/config.py`. Added `tests/test_retrieval.py`.
+- Command run: `.\backend\.venv\Scripts\pytest.exe tests\test_retrieval.py -q` (and regression `tests\test_retrieval.py tests\test_tools.py tests\test_safety.py -q`)
+- Result: Pass — `4 passed in 0.86s` (and `14 passed in 4.74s` with live Gemini embeddings + DB tools).
+- Notes/assumptions:
+  - Added `pypdf>=5.0.0,<8.0.0` (PDF text extraction), `fpdf2>=2.8.0,<3.0.0` (generating sample PDF manuals), and `google-genai>=1.0.0,<4.0.0` (Gemini embeddings and upcoming agent/model calls) to `backend/requirements.txt`.
+  - `LocalManualRetriever` automatically falls back to lexical TF-IDF scoring if offline or `use_embeddings=False` (used in offline unit tests), while using hybrid Gemini embeddings when `GEMINI_API_KEY` is configured and reachable.

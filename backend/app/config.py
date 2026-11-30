@@ -9,6 +9,9 @@ class Settings(BaseSettings):
     google_cloud_project: str = "core-dev-project"
     google_cloud_location: str = "us-central1"
     gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+    gemini_embedding_model: str = "gemini-embedding-001"
+    retriever_backend: str = "local"
     database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/core"
     frontend_origin: str = "http://localhost:5173"
 

@@ -1,0 +1,33 @@
+[
+  {
+    "filename": "MAN-K402-ALARMS.pdf",
+    "source_id": "MAN-K402-E914",
+    "title": "CNC K-Series Maintenance Manual - Spindle Alarms & Diagnostics",
+    "machines": [
+      "K-402",
+      "K-405",
+      "M-201"
+    ],
+    "page_count": 3
+  },
+  {
+    "filename": "SOP-LOTO-E12.pdf",
+    "source_id": "LOTO-E-12",
+    "title": "SOP LOTO E-12 - Lockout/Tagout Procedure for CNC K-Series Spindles",
+    "machines": [
+      "K-402",
+      "K-405"
+    ],
+    "page_count": 2
+  },
+  {
+    "filename": "SOP-BEARING-REPLACEMENT.pdf",
+    "source_id": "SOP-BRG-7014",
+    "title": "SOP - Express Spindle Bearing Cartridge Replacement (SKF-7014)",
+    "machines": [
+      "K-402",
+      "K-405"
+    ],
+    "page_count": 2
+  }
+]
