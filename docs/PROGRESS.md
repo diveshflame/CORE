@@ -30,3 +30,11 @@
 - Notes/assumptions:
   - Added `pypdf>=5.0.0,<8.0.0` (PDF text extraction), `fpdf2>=2.8.0,<3.0.0` (generating sample PDF manuals), and `google-genai>=1.0.0,<4.0.0` (Gemini embeddings and upcoming agent/model calls) to `backend/requirements.txt`.
   - `LocalManualRetriever` automatically falls back to lexical TF-IDF scoring if offline or `use_embeddings=False` (used in offline unit tests), while using hybrid Gemini embeddings when `GEMINI_API_KEY` is configured and reachable.
+
+## M4 - ADK agent - 2026-12-01 01:10
+- Done: Built root Google ADK `LlmAgent` (`backend/agents/agent.py`) wired strictly to `AGENT_TOOLS` (never `approve_work_order`), structured recovery plan schemas (`backend/agents/schemas.py`), async/sync runner with transient 429/503/504 exponential backoff and structured plan extraction (`backend/agents/runner.py`), and `tests/test_agent_smoke.py`.
+- Command run: `.\backend\.venv\Scripts\pytest.exe tests\test_agent_smoke.py -q -m integration`
+- Result: Pass — `1 passed in 18.39s` (SKF-7014 mentioned, incident #8821 referenced, grounded sources returned, no approval tool called, drafted work order strictly `DRAFT`).
+- Notes/assumptions:
+  - Added `google-adk>=1.0.0,<3.0.0` (and aligned `google-genai>=1.0.0,<3.0.0`) to `backend/requirements.txt` for ADK orchestration.
+  - Set default `GEMINI_MODEL` in `backend/app/config.py` to `gemini-3.5-flash-lite` (overridable via env var) because `gemini-2.5-flash` returned 404 for new keys and `gemini-3.7/3.8-flash` returned transient 503/504 high-demand responses during testing while `gemini-3.5-flash-lite` responded reliably in <1s per call.
