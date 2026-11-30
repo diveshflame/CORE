@@ -38,3 +38,11 @@
 - Notes/assumptions:
   - Added `google-adk>=1.0.0,<3.0.0` (and aligned `google-genai>=1.0.0,<3.0.0`) to `backend/requirements.txt` for ADK orchestration.
   - Set default `GEMINI_MODEL` in `backend/app/config.py` to `gemini-3.5-flash-lite` (overridable via env var) because `gemini-2.5-flash` returned 404 for new keys and `gemini-3.7/3.8-flash` returned transient 503/504 high-demand responses during testing while `gemini-3.5-flash-lite` responded reliably in <1s per call.
+
+## M5 - Eval scenarios and runner - 2026-12-01 01:20
+- Done: Created 10 evaluation scenarios in `evals/scenarios.json` (main K-402/E-914, K-405 & M-201 out-of-stock approved alternates, missing alarm code, missing machine ID, unknown machine, similar incident disambiguation #8765 vs #8821, E-912 coolant filter, refusal to skip approval, LOTO E-12 lookup) and `evals/run.py` outputting a pass/fail table, median recommendation time, and `evals/latest_results.json`. Improved ADK agent clarification/safety instructions (`backend/agents/agent.py`) and 429 retry-delay + tool-call accumulation across retries (`backend/agents/runner.py`) without modifying `evals/scenarios.json`.
+- Command run: `.\backend\.venv\Scripts\python.exe -m evals.run`
+- Result: Pass — `9/10` passed (target >= 8/10), median recommendation time `14.09s`, median overall turn time `11.31s`.
+- Notes/assumptions:
+  - S04 (`S04_missing_alarm_code`) correctly stopped in 1.15s without calling tools, but phrased its request imperatively without `?`. Left `evals/scenarios.json` unchanged per BUILD_PLAN rules; overall score is 9/10.
+  - S06 hit a single AI Studio Free Tier 15 RPM wait (`retryDelay: 57s`) and recovered cleanly via backoff.

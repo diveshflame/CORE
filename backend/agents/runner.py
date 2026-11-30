@@ -23,6 +23,16 @@ _session_service = InMemorySessionService()
 _runner = Runner(agent=root_agent, app_name=APP_NAME, session_service=_session_service)
 
 
+_RETRY_DELAY_RE = re.compile(r"retry in (\d+(?:\.\d+)?)s", re.IGNORECASE)
+
+
+def _extract_retry_delay(exc: Exception, attempt: int) -> float:
+    match = _RETRY_DELAY_RE.search(str(exc))
+    if match:
+        return min(65.0, float(match.group(1)) + 2.0)
+    return min(45.0, 4.0 * (2**attempt))
+
+
 def _is_transient_model_error(exc: Exception) -> bool:
     text = f"{type(exc).__name__}: {exc}".lower()
     return any(
@@ -98,8 +108,9 @@ async def run_agent_turn_async(
     started = time.perf_counter()
 
     last_exc: Exception | None = None
+    all_tool_calls: list[ToolCallRecord] = []
     for attempt in range(max_retries + 1):
-        tool_calls: list[ToolCallRecord] = []
+        attempt_tool_calls: list[ToolCallRecord] = []
         pending_calls: dict[str, ToolCallRecord] = {}
         text_chunks: list[str] = []
         try:
@@ -116,7 +127,7 @@ async def run_agent_turn_async(
                                 name=fc.name or "",
                                 args=dict(fc.args or {}),
                             )
-                            tool_calls.append(rec)
+                            attempt_tool_calls.append(rec)
                             if getattr(fc, "id", None):
                                 pending_calls[fc.id] = rec
                             else:
@@ -128,11 +139,13 @@ async def run_agent_turn_async(
                             if key in pending_calls:
                                 pending_calls[key].response = resp_dict
                             else:
-                                tool_calls.append(ToolCallRecord(name=fr.name or "", response=resp_dict))
+                                attempt_tool_calls.append(ToolCallRecord(name=fr.name or "", response=resp_dict))
                         elif getattr(part, "text", None):
                             if event.is_final_response() or not getattr(part, "thought", False):
                                 text_chunks.append(part.text)
 
+            all_tool_calls.extend(attempt_tool_calls)
+            tool_calls = all_tool_calls
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             full_text = "\n".join(c for c in text_chunks if c.strip()).strip()
             plan = _extract_plan_json(full_text)
@@ -175,8 +188,9 @@ async def run_agent_turn_async(
             )
         except Exception as exc:
             last_exc = exc
+            all_tool_calls.extend(attempt_tool_calls)
             if _is_transient_model_error(exc) and attempt < max_retries:
-                backoff = min(30.0, 2.0 * (2**attempt))
+                backoff = _extract_retry_delay(exc, attempt)
                 await asyncio.sleep(backoff)
                 continue
             raise
