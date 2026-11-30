@@ -46,3 +46,11 @@
 - Notes/assumptions:
   - S04 (`S04_missing_alarm_code`) correctly stopped in 1.15s without calling tools, but phrased its request imperatively without `?`. Left `evals/scenarios.json` unchanged per BUILD_PLAN rules; overall score is 9/10.
   - S06 hit a single AI Studio Free Tier 15 RPM wait (`retryDelay: 57s`) and recovered cleanly via backoff.
+
+## M6 - Dashboard API - 2026-12-01 01:22
+- Done: Added FastAPI route modules `backend/app/routes/incidents.py` (`/api/machines`, `/api/machines/{id}`, `/api/incidents/chat`, `/api/incidents/{session_id}`, `/api/incidents/{session_id}/plan`, `/api/incidents/{session_id}/steps/{step_number}`) and `backend/app/routes/work_orders.py` (`/api/work-orders`, `/api/work-orders/{id}`, `POST /api/work-orders/{id}/approve`, `POST /api/work-orders/{id}/request-changes`), wired into `backend/app/main.py`, and covered by `tests/test_api.py`.
+- Command run: `.\backend\.venv\Scripts\pytest.exe tests\test_api.py -q` (plus full non-LLM suite `tests\test_seed.py tests\test_tools.py tests\test_safety.py tests\test_retrieval.py tests\test_api.py -q`)
+- Result: Pass — `3 passed in 1.56s` (`22 passed in 4.94s` across M1–M6).
+- Notes/assumptions:
+  - `POST /api/work-orders/{id}/approve` is the sole approval path and atomically reserves parts in `part_reservations` and increments `inventory.quantity_reserved`; double-approval returns `409 Conflict`.
+  - Incident chat sessions are stored in memory in `backend/app/routes/incidents.py` for the prototype, while machines, alarms, inventory, work orders, and reservations persist in PostgreSQL.

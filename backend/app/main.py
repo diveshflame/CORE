@@ -1,9 +1,20 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.config import settings
+# Ensure repository root is importable when running `cd backend && uvicorn app.main:app`
+_REPO_ROOT = str(Path(__file__).resolve().parents[2])
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 
-app = FastAPI(title="C.O.R.E. Backend", version="0.1.0")
+from backend.app.config import settings
+from backend.app.routes import incidents_router, work_orders_router
+
+app = FastAPI(title="C.O.R.E. Backend", version="0.2.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -23,3 +34,5 @@ def health() -> dict[str, str]:
 
 app.include_router(health_router)
 app.include_router(health_router, prefix="/api")
+app.include_router(incidents_router)
+app.include_router(work_orders_router)
