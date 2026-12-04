@@ -5,6 +5,8 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from backend.app.services.work_order_approval import issue_confirmation_token
+from backend.app.services.workflow_state import record_audit_event
 from backend.db.models import Machine, WorkOrder
 from backend.db.session import SessionLocal
 
@@ -32,29 +34,13 @@ def draft_work_order(
     priority: str = "P1",
     assignee: str | None = "M. Vasquez (#4091)",
     work_order_id: str | None = None,
+    session_id: str | None = None,
 ) -> dict[str, Any]:
-    """Create a DRAFT work order for human review.
+    """Create a DRAFT work order for human review and issue a one-time confirmation token.
 
     Safety rule: This tool ONLY creates work orders in DRAFT status. It NEVER approves
-    work orders and NEVER reserves parts in inventory. Approval happens exclusively
-    through the human UI approval endpoint.
-
-    Args:
-        machine_id: Machine asset tag (e.g. "K-402").
-        alarm_code: Alarm code (e.g. "E-914").
-        title: Concise work order summary.
-        recommended_option: Selected recovery option name and justification.
-        estimated_recovery_min: Estimated restoration time in minutes.
-        loto_procedure_id: Required lockout/tagout procedure ID (e.g. "E-12").
-        parts_requested: List of dicts with keys "part_number" and "quantity".
-        execution_steps: Ordered list of step dicts (e.g. {"step": 1, "instruction": "..."}).
-        sources: Non-empty list of source IDs supporting the recommendation.
-        priority: Priority level ("P1", "P2", "P3").
-        assignee: Suggested lead technician.
-        work_order_id: Optional explicit work order ID.
-
-    Returns:
-        Dictionary describing the newly created DRAFT work order.
+    work orders and NEVER reserves parts in inventory. Commit happens exclusively
+    through the backend-controlled confirmation/UI approval endpoint.
     """
     cleaned_sources = [str(s).strip() for s in sources if str(s).strip()]
     if not cleaned_sources:
@@ -95,11 +81,35 @@ def draft_work_order(
             approved_by=None,
         )
         session.add(wo)
+        session.flush()
+
+        raw_token, token_record = issue_confirmation_token(
+            session,
+            wo.id,
+            session_id=session_id,
+        )
+        record_audit_event(
+            session,
+            "DRAFT_CREATED",
+            session_id=session_id,
+            work_order_id=wo.id,
+            actor="C.O.R.E. Agent",
+            auth_mode="AGENT_DRAFT",
+            outcome="SUCCESS",
+            details={
+                "machine_id": wo.machine_id,
+                "alarm_code": wo.alarm_code,
+                "loto_procedure_id": wo.loto_procedure_id,
+                "parts_count": len(wo.parts_requested),
+                "sources_count": len(wo.sources),
+            },
+        )
         session.commit()
         session.refresh(wo)
 
     return {
         "work_order_id": wo.id,
+        "draft_wo_id": wo.id,
         "machine_id": wo.machine_id,
         "alarm_code": wo.alarm_code,
         "title": wo.title,
@@ -114,5 +124,8 @@ def draft_work_order(
         "sources": wo.sources,
         "parts_reserved": False,
         "requires_human_approval": True,
+        "confirmation_token": raw_token,
+        "expected_confirmation_phrase": token_record.expected_phrase,
+        "token_expires_at": token_record.expires_at.isoformat(),
         "created_at": wo.created_at.isoformat(),
     }

@@ -3,7 +3,10 @@
 from backend.db.models import (
     Alarm,
     ApprovedAlternate,
+    AuditEvent,
     Base,
+    ConfirmationToken,
+    IncidentSession,
     InventoryPart,
     Machine,
     MaintenanceIncident,
@@ -17,8 +20,11 @@ from backend.db.storage import FactoryStore, PostgresFactoryStore
 __all__ = [
     "Alarm",
     "ApprovedAlternate",
+    "AuditEvent",
     "Base",
+    "ConfirmationToken",
     "FactoryStore",
+    "IncidentSession",
     "InventoryPart",
     "Machine",
     "MaintenanceIncident",

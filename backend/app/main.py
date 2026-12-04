@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 import sys
 from pathlib import Path
 
@@ -13,8 +15,16 @@ if _REPO_ROOT not in sys.path:
 
 from backend.app.config import settings
 from backend.app.routes import incidents_router, work_orders_router
+from backend.db.session import init_db
 
-app = FastAPI(title="C.O.R.E. Backend", version="0.2.0")
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    init_db()
+    yield
+
+
+app = FastAPI(title="C.O.R.E. Backend", version="0.3.0", lifespan=_lifespan)
 
 app.add_middleware(
     CORSMiddleware,

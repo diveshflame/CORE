@@ -61,3 +61,22 @@
 - Result: Pass — `tsc -b --noEmit` clean; `oxlint` found `0 warnings and 0 errors` (12 files); `vite build` succeeded (`24 modules transformed`, `built in 220ms`).
 - Notes/assumptions:
   - `docs/design/dashboard-wireframe.png` was not present in the repository, so layout and content were matched directly to Section 6 of `docs/PROPOSAL.md`. Ready for human visual review before starting M8 (Voice).
+
+## M7.1 — Stateful recovery workflow and hardened approval gate — 2026-12-05 01:26
+- Status: implemented
+- Done:
+  - Added persistent PostgreSQL tables in `backend/db/models.py`: `incident_sessions` (durable workflow checkpoints surviving API restart), `confirmation_tokens` (SHA-256 hashed one-time confirmation verifiers; raw tokens never stored or logged), and `audit_events` (persistent audit trail).
+  - Implemented explicit 8-state workflow validator (`IDLE -> INPUT -> CLARIFYING_CONTEXT -> PARALLEL_RETRIEVAL -> PLAN_SYNTHESIS -> DRAFT_STAGED -> CONFIRMATION_GATE -> CMMS_COMMITTED`), citation boundary enforcement (`enforce_plan_citations`), and concurrent read-only retrieval (`run_parallel_retrieval`) in `backend/app/services/workflow_state.py`.
+  - Hardened `backend/app/services/work_order_approval.py` with `issue_confirmation_token` and shared backend-only `commit_work_order_and_reserve(draft_wo_id, auth_mode, token, ...)` enforcing spoken phrase + one-time token (`SPOKEN_TOKEN`) or explicit human UI approval (`UI_APPROVAL`), rejecting model/agent actors, expired/wrong/reused/mismatched tokens, and ambiguous phrases, with atomic PostgreSQL transaction rollback and idempotent commit replay. Preserved `approve_work_order` routed through the shared service.
+  - Updated `backend/tools/draft_work_order.py` to issue one-time confirmation tokens and `DRAFT_CREATED` audit events, and added v4 external contract adapters in `backend/tools/v4_adapters.py` (`search_manuals_v4`, `get_cmms_history`, `check_erp_inventory`, `find_approved_alternates`, `get_supplier_lead_time`, `create_draft_work_order`) while keeping commit services absent from `AGENT_TOOLS` and `root_agent.tools`.
+  - Updated `backend/app/routes/incidents.py` (PostgreSQL checkpoint persistence, state transitions, `POST /api/incidents/{session_id}/loto-ack`), `backend/app/routes/work_orders.py` (`POST /api/work-orders/{id}/commit`, `GET /api/work-orders/{id}/audit`, audit-logged change requests), and `backend/app/main.py` (lifespan `init_db()`).
+  - Added comprehensive test suite `tests/test_state_machine.py` without modifying any existing M0–M7 tests or `evals/scenarios.json`.
+- Command run: `.\backend\.venv\Scripts\pytest.exe tests\test_state_machine.py tests\test_safety.py tests\test_api.py -q` and full regression `.\backend\.venv\Scripts\pytest.exe tests\test_seed.py tests\test_tools.py tests\test_retrieval.py tests\test_safety.py tests\test_api.py tests\test_state_machine.py -q`
+- Result: Pass — Done command `12 passed in 7.86s` (0 warnings); full M1–M7.1 regression `28 passed in 11.46s` (0 warnings).
+- Manual evidence: N/A (automated backend/API/DB tests; human review requested before M8).
+- Notes/assumptions:
+  - Preserved all 8 named states from the v4 deck (`IDLE` through `CMMS_COMMITTED`) as instructed in `docs/BUILD_PLAN.md`.
+  - No new Python or JS dependencies were added.
+  - `POST /api/incidents/{session_id}/loto-ack` records an explicit workflow acknowledgement and audit event while clearly noting it is a workflow gate, not physical zero-energy verification.
+  - Cleared a leftover manual `WO-9042` test row from the local DB before re-running `backend.db.seed` and the full regression suite.
+- Remaining: Human review of M7.1; M8 (Gemini Live push-to-talk voice) pending human go-ahead.

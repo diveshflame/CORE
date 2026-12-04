@@ -1,4 +1,4 @@
-"""Incident chat, recovery plan, sources, and machine telemetry endpoints."""
+"""Incident chat, persistent workflow checkpoints, recovery plan, sources, and telemetry endpoints."""
 
 from __future__ import annotations
 
@@ -14,7 +14,15 @@ from sqlalchemy.orm import Session
 
 from backend.agents.runner import run_agent_turn_async
 from backend.agents.schemas import AgentTurnResult, RecoveryPlan, ToolCallRecord
-from backend.db.models import Alarm, InventoryPart, Machine, WorkOrder
+from backend.app.services.work_order_approval import expected_confirmation_phrase, issue_confirmation_token
+from backend.app.services.workflow_state import (
+    WorkflowState,
+    enforce_plan_citations,
+    get_or_create_incident_session,
+    record_audit_event,
+    transition_session_state,
+)
+from backend.db.models import Alarm, ConfirmationToken, IncidentSession, InventoryPart, Machine, WorkOrder
 from backend.db.session import get_db
 
 router = APIRouter(prefix="/api", tags=["incidents"])
@@ -32,8 +40,10 @@ class ChatMessage(BaseModel):
 class IncidentSessionState(BaseModel):
     session_id: str
     started_at: str
+    state: str = WorkflowState.IDLE.value
     machine_id: str | None = None
     alarm_code: str | None = None
+    loto_acknowledged: bool = False
     messages: list[ChatMessage] = Field(default_factory=list)
     plan: RecoveryPlan | None = None
     sources: list[str] = Field(default_factory=list)
@@ -41,7 +51,7 @@ class IncidentSessionState(BaseModel):
     draft_work_order_id: str | None = None
 
 
-# In-memory session store for prototype dashboard state
+# Retained for backwards compatibility with existing M6 tests; PostgreSQL (`incident_sessions`) is the durable store.
 _SESSIONS: dict[str, IncidentSessionState] = {}
 
 
@@ -54,7 +64,9 @@ def _utcnow_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _serialize_machine_with_alarm(db: Session, machine_id: str, alarm_code: str | None = None) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+def _serialize_machine_with_alarm(
+    db: Session, machine_id: str, alarm_code: str | None = None
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     machine = db.get(Machine, machine_id.strip().upper())
     if machine is None:
         return None, None
@@ -121,6 +133,12 @@ def _serialize_work_order_summary(db: Session, work_order_id: str | None) -> dic
                 "warehouse_location": part.warehouse_location if part else None,
             }
         )
+    active_token = db.scalar(
+        select(ConfirmationToken).where(
+            ConfirmationToken.draft_wo_id == wo.id,
+            ConfirmationToken.status == "ACTIVE",
+        )
+    )
     return {
         "id": wo.id,
         "machine_id": wo.machine_id,
@@ -138,7 +156,34 @@ def _serialize_work_order_summary(db: Session, work_order_id: str | None) -> dic
         "created_at": wo.created_at.isoformat(),
         "approved_at": wo.approved_at.isoformat() if wo.approved_at else None,
         "approved_by": wo.approved_by,
+        "expected_confirmation_phrase": expected_confirmation_phrase(wo.id),
+        "has_active_confirmation_token": active_token is not None,
     }
+
+
+def _db_to_state(record: IncidentSession) -> IncidentSessionState:
+    return IncidentSessionState(
+        session_id=record.session_id,
+        started_at=record.started_at.isoformat(),
+        state=record.state,
+        machine_id=record.asset_id,
+        alarm_code=record.alarm_code,
+        loto_acknowledged=record.loto_acknowledged,
+        messages=[ChatMessage.model_validate(m) for m in (record.messages or [])],
+        plan=RecoveryPlan.model_validate(record.plan) if record.plan else None,
+        sources=list(record.sources or []),
+        tool_calls=[ToolCallRecord.model_validate(tc) for tc in (record.tool_calls or [])],
+        draft_work_order_id=record.draft_wo_id,
+    )
+
+
+def _extract_confirmation_token(tool_calls: list[ToolCallRecord]) -> str | None:
+    for tc in reversed(tool_calls):
+        if tc.name in ("draft_work_order", "create_draft_work_order") and isinstance(tc.response, dict):
+            tok = tc.response.get("confirmation_token")
+            if isinstance(tok, str) and tok.strip():
+                return tok.strip()
+    return None
 
 
 class ChatRequest(BaseModel):
@@ -152,6 +197,11 @@ class ToggleStepRequest(BaseModel):
     completed: bool
 
 
+class LotoAckRequest(BaseModel):
+    acknowledged_by: str = Field(min_length=1)
+    loto_procedure_id: str = Field(min_length=1)
+
+
 @router.get("/machines")
 def list_machines(db: Session = Depends(get_db)) -> dict[str, Any]:
     machines = db.scalars(select(Machine).order_by(Machine.id)).all()
@@ -163,7 +213,9 @@ def list_machines(db: Session = Depends(get_db)) -> dict[str, Any]:
 
 
 @router.get("/machines/{machine_id}")
-def get_machine_context(machine_id: str, alarm_code: str | None = None, db: Session = Depends(get_db)) -> dict[str, Any]:
+def get_machine_context(
+    machine_id: str, alarm_code: str | None = None, db: Session = Depends(get_db)
+) -> dict[str, Any]:
     machine_data, alarm_data = _serialize_machine_with_alarm(db, machine_id, alarm_code)
     if machine_data is None:
         raise HTTPException(status_code=404, detail=f"Machine '{machine_id}' not found.")
@@ -177,88 +229,165 @@ async def chat_incident(
     runner_fn: AgentRunnerFn = Depends(get_agent_runner),
 ) -> dict[str, Any]:
     sid = payload.session_id or f"inc-{uuid.uuid4().hex[:8]}"
-    state = _SESSIONS.get(sid)
-    if state is None:
-        state = IncidentSessionState(
-            session_id=sid,
-            started_at=_utcnow_iso(),
-            machine_id=payload.machine_id.upper() if payload.machine_id else None,
-        )
-        _SESSIONS[sid] = state
-
-    state.messages.append(
-        ChatMessage(
-            role="user",
-            sender=payload.technician,
-            text=payload.message.strip(),
-            timestamp=_utcnow_iso(),
-        )
+    record = get_or_create_incident_session(
+        db,
+        sid,
+        asset_id=payload.machine_id,
     )
+
+    if record.state == WorkflowState.IDLE.value:
+        transition_session_state(db, record, WorkflowState.INPUT, actor=payload.technician)
+
+    user_msg = ChatMessage(
+        role="user",
+        sender=payload.technician,
+        text=payload.message.strip(),
+        timestamp=_utcnow_iso(),
+    )
+    messages = list(record.messages or [])
+    messages.append(user_msg.model_dump())
+    record.messages = messages
+    db.commit()
 
     result = await runner_fn(payload.message.strip(), sid, payload.technician)
 
-    state.messages.append(
-        ChatMessage(
-            role="agent",
-            sender="C.O.R.E.",
-            text=result.reply,
-            timestamp=_utcnow_iso(),
-        )
+    agent_msg = ChatMessage(
+        role="agent",
+        sender="C.O.R.E.",
+        text=result.reply,
+        timestamp=_utcnow_iso(),
     )
+    messages.append(agent_msg.model_dump())
+    record.messages = messages
+
+    existing_tcs = list(record.tool_calls or [])
     if result.tool_calls:
-        state.tool_calls.extend(result.tool_calls)
-    if result.sources:
-        state.sources = list(dict.fromkeys([*state.sources, *result.sources]))
-    if result.plan is not None:
-        state.plan = result.plan
-        state.machine_id = result.plan.machine_id.upper()
-        state.alarm_code = result.plan.alarm_code.upper()
-        if result.plan.draft_work_order_id:
-            state.draft_work_order_id = result.plan.draft_work_order_id
+        existing_tcs.extend(tc.model_dump() for tc in result.tool_calls)
+    record.tool_calls = existing_tcs
+
+    merged_sources = list(dict.fromkeys([*(record.sources or []), *(result.sources or [])]))
+    record.sources = merged_sources
+
+    issued_token = _extract_confirmation_token(result.tool_calls)
+    insufficient_evidence = False
+
+    if result.needs_clarification or (result.plan is None and not result.tool_calls):
+        if record.state in (WorkflowState.INPUT.value, WorkflowState.CLARIFYING_CONTEXT.value, WorkflowState.PLAN_SYNTHESIS.value):
+            transition_session_state(
+                db,
+                record,
+                WorkflowState.CLARIFYING_CONTEXT,
+                actor="C.O.R.E.",
+                details={"reason": "missing_required_context"},
+            )
+    elif result.plan is not None:
+        citation_check = enforce_plan_citations(list(dict.fromkeys([*result.plan.sources, *merged_sources])))
+        if not citation_check["sufficient_evidence"]:
+            insufficient_evidence = True
+        else:
+            record.asset_id = result.plan.machine_id.upper()
+            record.alarm_code = result.plan.alarm_code.upper()
+            record.plan = result.plan.model_dump()
+            record.sources = citation_check["sources"]
+
+            if record.state in (WorkflowState.INPUT.value, WorkflowState.CLARIFYING_CONTEXT.value):
+                transition_session_state(db, record, WorkflowState.PARALLEL_RETRIEVAL, actor="C.O.R.E.")
+            if record.state == WorkflowState.PARALLEL_RETRIEVAL.value:
+                transition_session_state(db, record, WorkflowState.PLAN_SYNTHESIS, actor="C.O.R.E.")
+
+            if result.plan.draft_work_order_id:
+                record.draft_wo_id = result.plan.draft_work_order_id.upper()
+                # Ensure an active one-time confirmation token exists for this draft
+                active_tok = db.scalar(
+                    select(ConfirmationToken).where(
+                        ConfirmationToken.draft_wo_id == record.draft_wo_id,
+                        ConfirmationToken.status == "ACTIVE",
+                    )
+                )
+                if active_tok is None and db.get(WorkOrder, record.draft_wo_id) is not None:
+                    issued_token, _ = issue_confirmation_token(
+                        db, record.draft_wo_id, session_id=sid
+                    )
+                if record.state == WorkflowState.PLAN_SYNTHESIS.value:
+                    transition_session_state(
+                        db,
+                        record,
+                        WorkflowState.DRAFT_STAGED,
+                        actor="C.O.R.E.",
+                        details={"draft_wo_id": record.draft_wo_id},
+                    )
+                if record.state == WorkflowState.DRAFT_STAGED.value:
+                    transition_session_state(
+                        db,
+                        record,
+                        WorkflowState.CONFIRMATION_GATE,
+                        actor="C.O.R.E.",
+                        details={"draft_wo_id": record.draft_wo_id},
+                    )
+
+    db.commit()
+    db.refresh(record)
+
+    state_obj = _db_to_state(record)
+    _SESSIONS[sid] = state_obj
 
     machine_data, alarm_data = (
-        _serialize_machine_with_alarm(db, state.machine_id, state.alarm_code)
-        if state.machine_id
+        _serialize_machine_with_alarm(db, state_obj.machine_id, state_obj.alarm_code)
+        if state_obj.machine_id
         else (None, None)
     )
-    draft_wo = _serialize_work_order_summary(db, state.draft_work_order_id)
+    draft_wo = _serialize_work_order_summary(db, state_obj.draft_work_order_id)
 
     return {
         "session_id": sid,
-        "started_at": state.started_at,
+        "started_at": state_obj.started_at,
+        "state": state_obj.state,
+        "loto_acknowledged": state_obj.loto_acknowledged,
+        "insufficient_evidence": insufficient_evidence,
         "reply": result.reply,
         "needs_clarification": result.needs_clarification,
         "refused_unsafe_action": result.refused_unsafe_action,
         "elapsed_ms": result.elapsed_ms,
-        "messages": [m.model_dump() for m in state.messages],
-        "plan": state.plan.model_dump() if state.plan else None,
-        "sources": state.sources,
-        "tool_calls": [tc.model_dump() for tc in state.tool_calls],
+        "messages": [m.model_dump() for m in state_obj.messages],
+        "plan": state_obj.plan.model_dump() if state_obj.plan else None,
+        "sources": state_obj.sources,
+        "tool_calls": [tc.model_dump() for tc in state_obj.tool_calls],
         "machine": machine_data,
         "alarm": alarm_data,
         "draft_work_order": draft_wo,
+        "confirmation_token": issued_token,
+        "expected_confirmation_phrase": (
+            expected_confirmation_phrase(state_obj.draft_work_order_id)
+            if state_obj.draft_work_order_id
+            else None
+        ),
     }
 
 
 @router.get("/incidents/{session_id}")
 def get_incident_session(session_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
-    state = _SESSIONS.get(session_id)
-    if state is None:
+    record = db.get(IncidentSession, session_id)
+    if record is None:
         raise HTTPException(status_code=404, detail=f"Incident session '{session_id}' not found.")
 
+    state_obj = _db_to_state(record)
+    _SESSIONS[session_id] = state_obj
+
     machine_data, alarm_data = (
-        _serialize_machine_with_alarm(db, state.machine_id, state.alarm_code)
-        if state.machine_id
+        _serialize_machine_with_alarm(db, state_obj.machine_id, state_obj.alarm_code)
+        if state_obj.machine_id
         else (None, None)
     )
-    draft_wo = _serialize_work_order_summary(db, state.draft_work_order_id)
+    draft_wo = _serialize_work_order_summary(db, state_obj.draft_work_order_id)
     return {
-        "session_id": state.session_id,
-        "started_at": state.started_at,
-        "messages": [m.model_dump() for m in state.messages],
-        "plan": state.plan.model_dump() if state.plan else None,
-        "sources": state.sources,
-        "tool_calls": [tc.model_dump() for tc in state.tool_calls],
+        "session_id": state_obj.session_id,
+        "started_at": state_obj.started_at,
+        "state": state_obj.state,
+        "loto_acknowledged": state_obj.loto_acknowledged,
+        "messages": [m.model_dump() for m in state_obj.messages],
+        "plan": state_obj.plan.model_dump() if state_obj.plan else None,
+        "sources": state_obj.sources,
+        "tool_calls": [tc.model_dump() for tc in state_obj.tool_calls],
         "machine": machine_data,
         "alarm": alarm_data,
         "draft_work_order": draft_wo,
@@ -266,25 +395,86 @@ def get_incident_session(session_id: str, db: Session = Depends(get_db)) -> dict
 
 
 @router.get("/incidents/{session_id}/plan")
-def get_incident_plan(session_id: str) -> dict[str, Any]:
-    state = _SESSIONS.get(session_id)
-    if state is None:
+def get_incident_plan(session_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    record = db.get(IncidentSession, session_id)
+    if record is None:
         raise HTTPException(status_code=404, detail=f"Incident session '{session_id}' not found.")
     return {
-        "session_id": state.session_id,
-        "plan": state.plan.model_dump() if state.plan else None,
-        "sources": state.sources,
-        "draft_work_order_id": state.draft_work_order_id,
+        "session_id": record.session_id,
+        "state": record.state,
+        "plan": record.plan,
+        "sources": record.sources or [],
+        "draft_work_order_id": record.draft_wo_id,
     }
 
 
 @router.post("/incidents/{session_id}/steps/{step_number}")
-def update_incident_step(session_id: str, step_number: int, payload: ToggleStepRequest) -> dict[str, Any]:
-    state = _SESSIONS.get(session_id)
-    if state is None or state.plan is None:
+def update_incident_step(
+    session_id: str,
+    step_number: int,
+    payload: ToggleStepRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    record = db.get(IncidentSession, session_id)
+    if record is None or not record.plan:
         raise HTTPException(status_code=404, detail=f"No active plan for session '{session_id}'.")
-    for step in state.plan.steps:
-        if step.step == step_number:
-            step.completed = payload.completed
-            return {"session_id": session_id, "step": step.model_dump(), "plan": state.plan.model_dump()}
-    raise HTTPException(status_code=404, detail=f"Step {step_number} not found.")
+
+    plan_dict = dict(record.plan)
+    steps = [dict(s) for s in plan_dict.get("steps", [])]
+    updated_step = None
+    for step in steps:
+        if int(step.get("step", -1)) == step_number:
+            step["completed"] = payload.completed
+            updated_step = step
+            break
+
+    if updated_step is None:
+        raise HTTPException(status_code=404, detail=f"Step {step_number} not found.")
+
+    plan_dict["steps"] = steps
+    record.plan = plan_dict
+    db.commit()
+    db.refresh(record)
+    _SESSIONS[session_id] = _db_to_state(record)
+
+    return {
+        "session_id": session_id,
+        "step": updated_step,
+        "plan": record.plan,
+        "safety_note": "Dashboard checklist tick is a workflow aid and not proof of physical zero-energy verification.",
+    }
+
+
+@router.post("/incidents/{session_id}/loto-ack")
+def acknowledge_loto_prerequisite(
+    session_id: str,
+    payload: LotoAckRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Record explicit technician acknowledgement of the LOTO prerequisite in the workflow."""
+    record = db.get(IncidentSession, session_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail=f"Incident session '{session_id}' not found.")
+
+    record.loto_acknowledged = True
+    record_audit_event(
+        db,
+        "LOTO_ACKNOWLEDGED",
+        session_id=session_id,
+        work_order_id=record.draft_wo_id,
+        actor=payload.acknowledged_by.strip(),
+        auth_mode="UI_APPROVAL",
+        outcome="SUCCESS",
+        details={
+            "loto_procedure_id": payload.loto_procedure_id.strip().upper(),
+            "disclaimer": "Workflow acknowledgement only; not physical zero-energy interlock proof.",
+        },
+    )
+    db.commit()
+    db.refresh(record)
+    return {
+        "session_id": session_id,
+        "loto_acknowledged": record.loto_acknowledged,
+        "loto_procedure_id": payload.loto_procedure_id.strip().upper(),
+        "safety_note": "Workflow acknowledgement recorded; physical zero-energy verification must still be performed on the machine.",
+    }

@@ -1,8 +1,8 @@
-"""Work order listing, inspection, change request, and human approval endpoints.
+"""Work order listing, inspection, change request, audit, and hardened human approval endpoints.
 
 CRITICAL SAFETY BOUNDARY:
-`POST /api/work-orders/{work_order_id}/approve` is the ONLY endpoint that approves
-a DRAFT work order and reserves parts in inventory.
+`POST /api/work-orders/{work_order_id}/approve` and `POST /api/work-orders/{work_order_id}/commit`
+are the ONLY paths that commit a DRAFT work order and reserve parts in inventory.
 """
 
 from __future__ import annotations
@@ -14,8 +14,24 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.app.services.work_order_approval import approve_work_order
-from backend.db.models import InventoryPart, PartReservation, WorkOrder
+from backend.app.services.work_order_approval import (
+    approve_work_order,
+    commit_work_order_and_reserve,
+    expected_confirmation_phrase,
+)
+from backend.app.services.workflow_state import (
+    WorkflowState,
+    record_audit_event,
+    transition_session_state,
+)
+from backend.db.models import (
+    AuditEvent,
+    ConfirmationToken,
+    IncidentSession,
+    InventoryPart,
+    PartReservation,
+    WorkOrder,
+)
 from backend.db.session import get_db
 
 router = APIRouter(prefix="/api/work-orders", tags=["work-orders"])
@@ -23,11 +39,23 @@ router = APIRouter(prefix="/api/work-orders", tags=["work-orders"])
 
 class ApproveWorkOrderRequest(BaseModel):
     approved_by: str = Field(min_length=1, description="Authorized human approver name and ID.")
+    token: str | None = Field(default=None, description="Optional one-time confirmation token.")
+    session_id: str | None = Field(default=None, description="Optional linked incident session ID.")
+
+
+class CommitWorkOrderRequest(BaseModel):
+    auth_mode: str = Field(description="Authorization mode: SPOKEN_TOKEN or UI_APPROVAL.")
+    token: str | None = Field(default=None, description="One-time confirmation token issued with DRAFT.")
+    spoken_phrase: str | None = Field(default=None, description="Exact spoken confirmation phrase (e.g. 'Confirm WO-9042').")
+    approved_by: str | None = Field(default=None, description="Human approver identity.")
+    session_id: str | None = Field(default=None, description="Optional linked incident session ID.")
+    require_loto_ack: bool = Field(default=False, description="Enforce LOTO workflow acknowledgement before commit.")
 
 
 class RequestChangesPayload(BaseModel):
     requested_by: str = Field(default="M. Vasquez (#4091)")
     comment: str = Field(default="Requested plan revision before approval.")
+    session_id: str | None = Field(default=None)
 
 
 def _serialize_work_order(db: Session, wo: WorkOrder) -> dict[str, Any]:
@@ -50,6 +78,12 @@ def _serialize_work_order(db: Session, wo: WorkOrder) -> dict[str, Any]:
     reservations = db.scalars(
         select(PartReservation).where(PartReservation.work_order_id == wo.id)
     ).all()
+    active_token = db.scalar(
+        select(ConfirmationToken).where(
+            ConfirmationToken.draft_wo_id == wo.id,
+            ConfirmationToken.status == "ACTIVE",
+        )
+    )
 
     return {
         "id": wo.id,
@@ -68,6 +102,8 @@ def _serialize_work_order(db: Session, wo: WorkOrder) -> dict[str, Any]:
         "created_at": wo.created_at.isoformat(),
         "approved_at": wo.approved_at.isoformat() if wo.approved_at else None,
         "approved_by": wo.approved_by,
+        "expected_confirmation_phrase": expected_confirmation_phrase(wo.id),
+        "has_active_confirmation_token": active_token is not None,
         "reservations": [
             {
                 "id": r.id,
@@ -108,17 +144,47 @@ def get_work_order(work_order_id: str, db: Session = Depends(get_db)) -> dict[st
     return _serialize_work_order(db, wo)
 
 
+@router.get("/{work_order_id}/audit")
+def list_work_order_audit_events(work_order_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    norm_id = work_order_id.strip().upper()
+    events = db.scalars(
+        select(AuditEvent)
+        .where(AuditEvent.work_order_id == norm_id)
+        .order_by(AuditEvent.created_at.asc(), AuditEvent.id.asc())
+    ).all()
+    return {
+        "work_order_id": norm_id,
+        "count": len(events),
+        "events": [
+            {
+                "id": ev.id,
+                "event_type": ev.event_type,
+                "session_id": ev.session_id,
+                "work_order_id": ev.work_order_id,
+                "actor": ev.actor,
+                "auth_mode": ev.auth_mode,
+                "outcome": ev.outcome,
+                "details": ev.details,
+                "created_at": ev.created_at.isoformat(),
+            }
+            for ev in events
+        ],
+    }
+
+
 @router.post("/{work_order_id}/approve")
 def approve_work_order_endpoint(
     work_order_id: str,
     payload: ApproveWorkOrderRequest,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Human approval gate: approves a DRAFT work order and reserves parts atomically."""
+    """Explicit UI human approval gate routed through the shared atomic commit service."""
     try:
         approval_result = approve_work_order(
             work_order_id=work_order_id,
             approved_by=payload.approved_by,
+            token=payload.token,
+            session_id=payload.session_id,
             session=db,
         )
     except LookupError as exc:
@@ -130,6 +196,39 @@ def approve_work_order_endpoint(
     assert wo is not None
     return {
         **approval_result,
+        "work_order": _serialize_work_order(db, wo),
+    }
+
+
+@router.post("/{work_order_id}/commit")
+def commit_work_order_endpoint(
+    work_order_id: str,
+    payload: CommitWorkOrderRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Hardened v4 commit endpoint validating spoken phrase + one-time token or token-gated UI approval."""
+    try:
+        commit_result = commit_work_order_and_reserve(
+            draft_wo_id=work_order_id,
+            auth_mode=payload.auth_mode,
+            token=payload.token,
+            spoken_phrase=payload.spoken_phrase,
+            approved_by=payload.approved_by,
+            session_id=payload.session_id,
+            require_token_for_ui=True,
+            require_loto_ack=payload.require_loto_ack,
+            idempotent=True,
+            session=db,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    wo = db.get(WorkOrder, commit_result["wo_id"])
+    assert wo is not None
+    return {
+        **commit_result,
         "work_order": _serialize_work_order(db, wo),
     }
 
@@ -150,6 +249,29 @@ def request_changes_endpoint(
             detail=f"Cannot request changes on work order with status '{wo.status}'.",
         )
     wo.status = "CHANGES_REQUESTED"
+    if payload.session_id:
+        linked = db.get(IncidentSession, payload.session_id)
+        if linked is not None and linked.state in (
+            WorkflowState.DRAFT_STAGED.value,
+            WorkflowState.CONFIRMATION_GATE.value,
+        ):
+            transition_session_state(
+                db,
+                linked,
+                WorkflowState.PLAN_SYNTHESIS,
+                actor=payload.requested_by,
+                details={"reason": "changes_requested", "work_order_id": wo.id},
+            )
+    record_audit_event(
+        db,
+        "CHANGES_REQUESTED",
+        session_id=payload.session_id,
+        work_order_id=wo.id,
+        actor=payload.requested_by,
+        auth_mode="UI_APPROVAL",
+        outcome="SUCCESS",
+        details={"comment": payload.comment},
+    )
     db.commit()
     db.refresh(wo)
     return {

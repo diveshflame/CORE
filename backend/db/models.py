@@ -183,3 +183,61 @@ class PartReservation(Base):
 
     work_order: Mapped[WorkOrder] = relationship(back_populates="reservations")
     part: Mapped[InventoryPart] = relationship()
+
+
+class IncidentSession(Base):
+    """Persistent PostgreSQL checkpoint for the stateful recovery workflow."""
+
+    __tablename__ = "incident_sessions"
+
+    session_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    asset_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    alarm_code: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    state: Mapped[str] = mapped_column(String(32), nullable=False, default="IDLE", index=True)
+    draft_wo_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    loto_acknowledged: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    messages: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
+    plan: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    sources: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    tool_calls: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
+    )
+
+
+class ConfirmationToken(Base):
+    """One-time cryptographic confirmation token verifier for a staged DRAFT work order.
+
+    Only the SHA-256 hex digest is persisted; raw tokens are never stored or logged.
+    """
+
+    __tablename__ = "confirmation_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    draft_wo_id: Mapped[str] = mapped_column(
+        ForeignKey("work_orders.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    session_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    expected_phrase: Mapped[str] = mapped_column(String(128), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="ACTIVE", index=True)
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AuditEvent(Base):
+    """Persistent audit log for workflow transitions, drafts, confirmations, commits, and reservations."""
+
+    __tablename__ = "audit_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    session_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    work_order_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    actor: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    auth_mode: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    outcome: Mapped[str] = mapped_column(String(32), nullable=False, default="SUCCESS")
+    details: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
