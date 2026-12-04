@@ -257,13 +257,14 @@ async def chat_incident(
         text=result.reply,
         timestamp=_utcnow_iso(),
     )
-    messages.append(agent_msg.model_dump())
-    record.messages = messages
+    # Assign a fresh list object so SQLAlchemy always marks the JSON column dirty
+    record.messages = [*messages, agent_msg.model_dump()]
 
     existing_tcs = list(record.tool_calls or [])
     if result.tool_calls:
-        existing_tcs.extend(tc.model_dump() for tc in result.tool_calls)
-    record.tool_calls = existing_tcs
+        record.tool_calls = [*existing_tcs, *(tc.model_dump() for tc in result.tool_calls)]
+    else:
+        record.tool_calls = existing_tcs
 
     merged_sources = list(dict.fromkeys([*(record.sources or []), *(result.sources or [])]))
     record.sources = merged_sources

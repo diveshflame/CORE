@@ -80,3 +80,17 @@
   - `POST /api/incidents/{session_id}/loto-ack` records an explicit workflow acknowledgement and audit event while clearly noting it is a workflow gate, not physical zero-energy verification.
   - Cleared a leftover manual `WO-9042` test row from the local DB before re-running `backend.db.seed` and the full regression suite.
 - Remaining: Human review of M7.1; M8 (Gemini Live push-to-talk voice) pending human go-ahead.
+
+## E2E Validation (M0–M7.1) — 2026-12-05 01:59
+- Status: implemented (all browser, live API, PostgreSQL, and restart E2E checks passed after fixing 1 genuine bug)
+- Done:
+  - Executed full live end-to-end validation against PostgreSQL, FastAPI (`127.0.0.1:8000`), Vite (`127.0.0.1:5173`), Gemini ADK (`gemini-3.5-flash-lite`), and Google Chrome (`1440x960`).
+  - Verified all 8 dashboard panels, live downtime clock, K-402 / E-914 telemetry, missing-alarm clarification, unknown machine (`Z-999`), main K-402 / E-914 recovery plan (`#8821`, `SKF-7014`, `SR-402`, `LOTO E-12`, Compare options, execution step toggle, `DRAFT` `WO-9042`), human approval + atomic stock reservation (`SKF-7014: 3 -> 2`, `SR-402: 12 -> 11`), duplicate-approval protection (`409` + disabled button), invalid approval rejections (missing/wrong token, ambiguous spoken phrase, model actor -> all `409`), K-405 out-of-stock approved alternate (`SKF-7014-HV -> NSK-7014-HV`) + `Request changes` (`CHANGES_REQUESTED`, 0 reservations), backend-down (`502`) & `404` handling, and real backend process kill/restart checkpoint recovery (`inc-94f07787` reloaded as `CMMS_COMMITTED` with `WO-9042 APPROVED`).
+  - **Bug found & fixed in `backend/app/routes/incidents.py`**: In-place `messages.append(agent_msg)` mutated the same list object previously assigned to `record.messages`, so SQLAlchemy did not mark the JSON column dirty and `db.refresh(record)` dropped the agent reply bubble from `response.messages`. Fixed by assigning a new list copy (`record.messages = [*messages, agent_msg.model_dump()]`) and same for `record.tool_calls`; re-verified in Chrome that both user and `C.O.R.E. · ADK Agent` reply bubbles now render visibly.
+- Command run: Live servers (`uvicorn app.main:app --port 8000` + `npm --prefix frontend run dev`) + live Chrome browser E2E walkthrough + live HTTP/restart verification + `.\backend\.venv\Scripts\pytest.exe tests\test_seed.py tests\test_tools.py tests\test_retrieval.py tests\test_safety.py tests\test_api.py tests\test_state_machine.py -q`
+- Result: Pass — 13/13 live HTTP/restart checks PASS, 6/6 Chrome browser walkthrough steps PASS after fix (0 failed app HTTP requests, 0 app JS console errors), `28 passed` on full backend regression suite.
+- Manual evidence: 5 Chrome screenshots captured (initial load, K-402 DRAFT + compare options, APPROVED & reserved state, K-405 alternate + CHANGES_REQUESTED, and post-fix clarification/unknown-machine reply bubbles).
+- Notes/assumptions:
+  - Minor non-blocking DevTools accessibility notice: 3 form inputs lack `id`/`name` attributes.
+  - Ready for human review before starting M8 (Gemini Live voice).
+- Remaining: M8 (Gemini Live push-to-talk voice) pending explicit human direction.
