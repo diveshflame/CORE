@@ -73,6 +73,20 @@ function base64ToFloat32Pcm24k(base64: string): Float32Array {
   return float32
 }
 
+export function buildVoiceWsUrl(
+  location: Pick<Location, 'protocol' | 'host'>,
+  sessionId: string,
+  machineId: string,
+  technician: string,
+): string {
+  const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
+  const params = new URLSearchParams({
+    machine_id: machineId,
+    technician,
+  })
+  return `${protocol}//${location.host}/api/voice/${encodeURIComponent(sessionId)}?${params.toString()}`
+}
+
 export class VoicePttClient {
   private ws: WebSocket | null = null
   private captureCtx: AudioContext | null = null
@@ -122,12 +136,7 @@ export class VoicePttClient {
   }
 
   private buildWsUrl(sessionId: string, machineId: string, technician: string): string {
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const params = new URLSearchParams({
-      machine_id: machineId,
-      technician,
-    })
-    return `${protocol}//${window.location.host}/api/voice/${encodeURIComponent(sessionId)}?${params.toString()}`
+    return buildVoiceWsUrl(window.location, sessionId, machineId, technician)
   }
 
   async ensureConnected(sessionId: string, machineId: string, technician: string): Promise<void> {

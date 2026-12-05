@@ -20,7 +20,7 @@ def _cleanup_non_seed_work_orders() -> None:
     with SessionLocal() as db:
         rows = db.scalars(select(WorkOrder)).all()
         for wo in rows:
-            if wo.id not in SEEDED_WORK_ORDERS and wo.id != "WO-9042":
+            if wo.id not in SEEDED_WORK_ORDERS:
                 db.execute(delete(PartReservation).where(PartReservation.work_order_id == wo.id))
                 db.execute(delete(ConfirmationToken).where(ConfirmationToken.draft_wo_id == wo.id))
                 db.execute(delete(AuditEvent).where(AuditEvent.work_order_id == wo.id))

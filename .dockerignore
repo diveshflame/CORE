@@ -1,0 +1,38 @@
+# Git & VCS
+.git/
+.gitignore
+
+# Secrets & local env files (never bake into image)
+.env
+.env.*
+!.env.example
+*service-account*.json
+*-key.json
+credentials.json
+service_account.json
+
+# Python local artifacts
+.venv/
+backend/.venv/
+venv/
+**/__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Node local artifacts (rebuilt cleanly in Stage 1)
+frontend/node_modules/
+frontend/dist/
+frontend/dist-ssr/
+frontend/*.local
+
+# Tests, evals, docs, IDE, OS
+tests/
+evals/
+docs/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
