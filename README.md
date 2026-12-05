@@ -56,10 +56,17 @@ Open `http://localhost:5173` in your browser.
 ## Project status
 
 - [x] Skeleton (repo structure, FastAPI + Vite hello world)
-- [ ] Seed data (simulated factory equipment, manuals, inventory, history)
-- [ ] Tools (manual search, history lookup, inventory & alternates, work order draft)
-- [ ] ADK agent (reasoning loop & tool orchestration)
-- [ ] Retrieval (manual / SOP indexing and search)
-- [ ] Voice (Gemini Live API integration)
-- [ ] Dashboard (technician UI & human-in-the-loop work order approval)
-- [ ] Deploy (Cloud Run & production config)
+- [x] Seed data (simulated factory equipment, manuals, inventory, history)
+- [x] Tools (manual search, history lookup, inventory & alternates, work order draft)
+- [x] ADK agent (reasoning loop & tool orchestration)
+- [x] Retrieval (manual / SOP indexing and search)
+- [x] Dashboard (technician UI, stateful workflow, & human-in-the-loop work order approval)
+- [ ] Voice (Gemini Live API integration — M8)
+- [ ] Deploy (Cloud Run & production config — M9)
+
+## Known limitations (demo-only)
+
+- **No authentication / RBAC on `/approve` (D15):** `POST /api/work-orders/{id}/approve` does not authenticate the caller or verify role/session identity; `approved_by` is accepted as free text from the request body (with only a guard rejecting agent/model actor strings). For production, this endpoint must be protected behind authenticated SSO/session identity and role-based authorization (e.g., licensed maintenance lead).
+- **Confirmation token expiry scope — design decision (D16):** One-time `ConfirmationToken` expiry (`expires_at`) and spoken phrase verification are enforced on `POST /api/work-orders/{id}/commit` (`auth_mode="SPOKEN_TOKEN"`), and intentionally **not** enforced on the human UI button endpoint `POST /api/work-orders/{id}/approve` (`auth_mode="UI_APPROVAL"`). This allows a technician reviewing a staged draft in the dashboard to approve it after inspecting physical equipment without hitting a short voice-token timeout, while keeping voice-triggered commits strictly bound to an unexpired one-time token.
+- **Spoken-token `/commit` re-verification pending M8 (D9):** End-to-end voice confirmation against `POST /api/work-orders/{id}/commit` with a spoken confirmation phrase and one-time token has been verified via backend API/unit tests, and **must be re-verified end-to-end in M8** once Gemini Live API voice streaming is integrated.
+- **Simulated plant data & TODO safety procedures:** All factory telemetry, inventory, and maintenance history are simulated. Procedures not backed by source manuals (LOTO #E-12 restore/release, OEM inverter gate reset sequence, and 1,000 RPM test sweep duration/failure escalation) are marked `[TODO - HUMAN MAINTENANCE ENGINEER]` in `data/manuals/` rather than invented.

@@ -181,7 +181,7 @@ class LocalManualRetriever:
         code_tokens = [t for t in unique_q if "-" in t]
         code_bonus = 0.2 if any(ct in haystack for ct in code_tokens) else 0.0
 
-        return min(1.0, base + phrase_bonus + code_bonus)
+        return base + phrase_bonus + code_bonus
 
     def search(self, query: str, machine: str | None = None, top_k: int = 3) -> list[Passage]:
         if not self._chunks:
@@ -209,7 +209,7 @@ class LocalManualRetriever:
                     combined -= 0.10
 
             if combined > 0.05:
-                scored.append((round(min(1.0, combined), 4), chunk))
+                scored.append((combined, chunk))
 
         scored.sort(key=lambda item: item[0], reverse=True)
         return [
@@ -218,8 +218,8 @@ class LocalManualRetriever:
                 title=chunk.title,
                 page=chunk.page,
                 content=chunk.content,
-                score=score,
+                score=round(min(1.0, raw_score), 4),
                 machine=chunk.machines[0] if chunk.machines else None,
             )
-            for score, chunk in scored[:top_k]
+            for raw_score, chunk in scored[:top_k]
         ]

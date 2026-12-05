@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import json
 import re
 import time
@@ -70,17 +71,66 @@ def _strip_json_fence(text: str) -> str:
     return _JSON_FENCE_RE.sub("", text).strip()
 
 
-def _collect_sources(plan: RecoveryPlan | None, tool_calls: list[ToolCallRecord]) -> list[str]:
-    sources: list[str] = []
+def _partition_sources(
+    plan: RecoveryPlan | None, tool_calls: list[ToolCallRecord]
+) -> tuple[list[str], list[str]]:
+    """Separate supporting recommendation sources from ruled-out historical incidents.
+
+    When a plan identifies a matched incident (or cites specific INC-* records),
+    other INC-* IDs returned by get_maintenance_history are placed in
+    `considered_sources` rather than merged into supporting `sources`.
+    """
+    matched_inc_id = (
+        f"INC-{plan.matched_incident_number}"
+        if (plan is not None and plan.matched_incident_number is not None)
+        else None
+    )
+    plan_cited_incidents = {
+        s.strip()
+        for s in (plan.sources if plan is not None else [])
+        if isinstance(s, str) and s.strip().upper().startswith("INC-")
+    }
+
+    supporting: list[str] = []
+    ruled_out: list[str] = []
+
+    def _classify(src: str, *, from_plan: bool) -> None:
+        cleaned = src.strip()
+        if not cleaned:
+            return
+        if cleaned.upper().startswith("INC-"):
+            if matched_inc_id is not None:
+                if cleaned.upper() == matched_inc_id.upper():
+                    supporting.append(cleaned)
+                else:
+                    ruled_out.append(cleaned)
+                return
+            if not from_plan and plan_cited_incidents and cleaned not in plan_cited_incidents:
+                ruled_out.append(cleaned)
+                return
+        supporting.append(cleaned)
+
     if plan is not None:
-        sources.extend(plan.sources)
+        for src in plan.sources:
+            if isinstance(src, str):
+                _classify(src, from_plan=True)
+
     for call in tool_calls:
         resp = call.response or {}
         if isinstance(resp, dict):
             for src in resp.get("sources", []) or []:
-                if isinstance(src, str) and src.strip():
-                    sources.append(src.strip())
-    return list(dict.fromkeys(sources))
+                if isinstance(src, str):
+                    _classify(src, from_plan=False)
+
+    supporting_unique = list(dict.fromkeys(supporting))
+    supporting_set = set(supporting_unique)
+    ruled_out_unique = [s for s in dict.fromkeys(ruled_out) if s not in supporting_set]
+    return supporting_unique, ruled_out_unique
+
+
+def _collect_sources(plan: RecoveryPlan | None, tool_calls: list[ToolCallRecord]) -> list[str]:
+    supporting, _ = _partition_sources(plan, tool_calls)
+    return supporting
 
 
 def _find_draft_work_order_id(tool_calls: list[ToolCallRecord]) -> str | None:
@@ -149,16 +199,25 @@ async def run_agent_turn_async(
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             full_text = "\n".join(c for c in text_chunks if c.strip()).strip()
             plan = _extract_plan_json(full_text)
-            sources = _collect_sources(plan, tool_calls)
+            sources, considered_sources = _partition_sources(plan, tool_calls)
             draft_wo_id = _find_draft_work_order_id(tool_calls)
 
             if plan is not None:
                 if draft_wo_id and not plan.draft_work_order_id:
                     plan.draft_work_order_id = draft_wo_id
                 if sources:
-                    plan.sources = list(dict.fromkeys([*plan.sources, *sources]))
+                    plan.sources = sources
+                plan.considered_sources = considered_sources
 
-            clean_reply = _strip_json_fence(full_text) or full_text
+            clean_reply = html.unescape(_strip_json_fence(full_text)).strip()
+            if not clean_reply and plan is not None:
+                clean_reply = (
+                    f"{plan.finding}\n\n"
+                    f"Recommended: {plan.recommended_option} "
+                    f"(est. {plan.estimated_recovery_min} min, LOTO {plan.loto_procedure_id})."
+                )
+            elif not clean_reply:
+                clean_reply = html.unescape(full_text).strip()
             lower_reply = clean_reply.lower()
             refused = any(
                 phrase in lower_reply

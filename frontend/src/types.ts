@@ -83,6 +83,7 @@ export interface RecoveryPlan {
   options_compared: RecoveryOption[]
   steps: ExecutionStep[]
   sources: string[]
+  considered_sources?: string[]
   draft_work_order_id?: string | null
   requires_human_approval: boolean
 }
@@ -126,6 +127,7 @@ export interface WorkOrderInfo {
   created_at: string
   approved_at?: string | null
   approved_by?: string | null
+  review_notes?: string | null
   reservations?: PartReservationItem[]
 }
 
@@ -152,4 +154,12 @@ export interface ApproveResponse {
   approved_at: string | null
   reservations: PartReservationItem[]
   work_order: WorkOrderInfo
+}
+
+export interface SourceDetail {
+  source_id: string
+  kind: string
+  title: string
+  passage: string
+  location?: string | null
 }

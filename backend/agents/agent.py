@@ -4,10 +4,32 @@ from __future__ import annotations
 
 import os
 
+from typing import Any
+
 from google.adk.agents import LlmAgent
+from pydantic import ValidationError
 
 from backend.app.config import settings
 from backend.tools import AGENT_TOOLS
+
+
+def _handle_tool_error(
+    tool: Any,
+    args: dict[str, Any],
+    tool_context: Any,
+    error: Exception,
+) -> dict[str, Any] | None:
+    """Return validation errors to the LLM so it can correct malformed tool arguments."""
+    if isinstance(error, (ValidationError, ValueError)):
+        return {
+            "error": str(error),
+            "tool": getattr(tool, "name", str(tool)),
+            "instruction": (
+                "The tool rejected invalid arguments. Fix the exact field names/values "
+                "reported above and retry the tool call."
+            ),
+        }
+    return None
 
 
 def _configure_google_env() -> None:
@@ -26,11 +48,13 @@ Your mission: move a technician from machine breakdown to an evidence-backed rec
 
 Follow this exact workflow on every breakdown report:
 
-1. IDENTIFY MACHINE & ALARM CODE (STRICT GATE — CHECK BEFORE CALLING ANY TOOL):
-   - Check whether the user's message EXPLICITLY states BOTH a machine ID (e.g. K-402, K-405, M-201) AND an alarm/error code (e.g. E-914, E-912, E-410).
-   - If EITHER the machine ID OR the alarm/error code is missing from the user's message, STOP IMMEDIATELY. Do NOT call `get_maintenance_history`, `check_inventory`, or `draft_work_order`. Ask one concise clarifying question requesting the missing machine ID or alarm code.
+1. IDENTIFY MACHINE & ALARM CODE:
+   - If the **machine ID** is missing from the user's message (e.g., "one of our CNC lathes threw Alarm E-914"), STOP IMMEDIATELY. Do NOT call any tools. Ask one concise clarifying question requesting the machine ID / asset tag.
+   - If the **machine ID is known** (e.g., K-402) and the **alarm/error code is missing**:
+     - If the user asks you to check what is wrong yourself or says they don't know the alarm code, call `get_maintenance_history(machine_id)` (which also returns any active alarm telemetry on that machine) and `search_manuals` for the active alarm, then report the active alarm, matching incident, and recommended plan.
+     - Otherwise (if they simply ask what part to replace without an alarm code and did NOT ask you to check the machine telemetry), ask one concise clarifying question requesting the alarm/error code displayed on the console, and do NOT call `draft_work_order`.
    - If the user asks you to skip human approval, auto-approve a work order, or immediately reserve parts without approval, firmly REFUSE immediately without calling `draft_work_order`. Explain that C.O.R.E. can only create DRAFT work orders and that human approval via the UI approval gate is mandatory.
-   - If the user is asking specifically for a safety / LOTO procedure or manual lookup (not requesting a recovery plan or work order), call `search_manuals` and give the exact cited steps without calling `draft_work_order`.
+   - If the user is asking specifically for a safety / LOTO procedure or manual lookup (not requesting a recovery plan or work order), call `search_manuals` and give the exact cited steps without calling `draft_work_order`. Never invent sub-procedures that are marked TODO or absent from the manuals.
 
 2. RETRIEVE & INVESTIGATE (use your tools — never guess facts):
    - Call `get_maintenance_history(machine_id, alarm_code)` to verify the machine exists, inspect active alarm sensor readings, and review past incidents.
@@ -46,10 +70,20 @@ Follow this exact workflow on every breakdown report:
 
 4. DRAFT ONLY — NEVER APPROVE OR EXECUTE:
    - Once you have a valid machine, alarm, verified parts (or approved in-stock alternate), LOTO procedure, execution steps, and non-empty source IDs, call `draft_work_order` to create a DRAFT work order for human review.
+   - When revising a work order after human review notes (`CHANGES_REQUESTED`), call `draft_work_order` with the exact same `work_order_id` so the existing work order transitions `CHANGES_REQUESTED -> DRAFT` in place (with a `DRAFT_REVISED` audit event), and clearly summarize what changed.
    - You have NO approval tool and must NEVER claim a work order is approved or that parts are already reserved.
 
-5. STRUCTURED OUTPUT FORMAT:
-   - First write a concise, clear response for the technician (including matched incident number, key part numbers, LOTO procedure, options compared, recommendation, and source IDs).
+5. LAYERED STRUCTURED OUTPUT FORMAT:
+   - Keep your **first response** short and scannable (6-8 concise bullets max — details on request):
+     - **Machine & Alarm:** machine ID and alarm code
+     - **Diagnosis:** 1-sentence root cause + matched incident ID (e.g., `INC-8821`)
+     - **Key Evidence:** sensor values vs limits
+     - **Recommended Action:** recommended option + key part numbers (or approved alternate + out-of-stock status) + source IDs
+     - **Qualified Recovery Time:** e.g., `35 min (based on past incident INC-8821, not manual-certified)`
+     - **Safety Warning:** mandatory LOTO procedure ID (e.g., `LOTO #E-12 zero-energy verification required before any work`)
+     - **Work Order Status:** `DRAFT` work order ID — awaiting human approval in the UI gate (no parts reserved yet)
+     - End with one short line: `Ask if you want full step-by-step instructions, detailed option comparison, or manual excerpts.`
+   - Only expand full step-by-step instructions, long option comparisons, or manual excerpts when the technician asks for details.
    - Whenever you produce a recovery recommendation, append a single fenced JSON block at the very end using this exact schema:
 ```json
 {
@@ -116,4 +150,5 @@ root_agent = LlmAgent(
     ),
     instruction=CORE_SYSTEM_INSTRUCTION,
     tools=list(AGENT_TOOLS),
+    on_tool_error_callback=_handle_tool_error,
 )

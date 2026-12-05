@@ -58,6 +58,20 @@ class RequestChangesPayload(BaseModel):
     session_id: str | None = Field(default=None)
 
 
+class ToggleWorkOrderStepRequest(BaseModel):
+    completed: bool
+
+
+def _find_loto_step_number(steps: list[dict[str, Any]]) -> int | None:
+    if not steps:
+        return None
+    for step in steps:
+        instr = str(step.get("instruction", "")).lower()
+        if "loto" in instr or "zero-energy" in instr or "zero energy" in instr:
+            return int(step.get("step", 1))
+    return int(steps[0].get("step", 1))
+
+
 def _serialize_work_order(db: Session, wo: WorkOrder) -> dict[str, Any]:
     parts_enriched: list[dict[str, Any]] = []
     for item in wo.parts_requested:
@@ -102,6 +116,7 @@ def _serialize_work_order(db: Session, wo: WorkOrder) -> dict[str, Any]:
         "created_at": wo.created_at.isoformat(),
         "approved_at": wo.approved_at.isoformat() if wo.approved_at else None,
         "approved_by": wo.approved_by,
+        "review_notes": wo.review_notes,
         "expected_confirmation_phrase": expected_confirmation_phrase(wo.id),
         "has_active_confirmation_token": active_token is not None,
         "reservations": [
@@ -249,6 +264,7 @@ def request_changes_endpoint(
             detail=f"Cannot request changes on work order with status '{wo.status}'.",
         )
     wo.status = "CHANGES_REQUESTED"
+    wo.review_notes = payload.comment.strip()
     if payload.session_id:
         linked = db.get(IncidentSession, payload.session_id)
         if linked is not None and linked.state in (
@@ -281,4 +297,60 @@ def request_changes_endpoint(
         "comment": payload.comment,
         "parts_reserved": False,
         "work_order": _serialize_work_order(db, wo),
+    }
+
+
+@router.post("/{work_order_id}/steps/{step_number}")
+def update_work_order_step(
+    work_order_id: str,
+    step_number: int,
+    payload: ToggleWorkOrderStepRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Persist execution step completion directly on the WorkOrder with LOTO order enforcement."""
+    wo = db.get(WorkOrder, work_order_id.strip().upper())
+    if wo is None:
+        raise HTTPException(status_code=404, detail=f"Work order '{work_order_id}' not found.")
+    if wo.status != "APPROVED":
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Execution steps are read-only until work order '{wo.id}' is APPROVED "
+                f"(current status: '{wo.status}')."
+            ),
+        )
+
+    steps = [dict(s) for s in (wo.execution_steps or [])]
+    target_step = next((s for s in steps if int(s.get("step", -1)) == step_number), None)
+    if target_step is None:
+        raise HTTPException(status_code=404, detail=f"Step {step_number} not found.")
+
+    loto_step_num = _find_loto_step_number(steps)
+    if payload.completed and loto_step_num is not None and step_number > loto_step_num:
+        loto_step = next((s for s in steps if int(s.get("step", -1)) == loto_step_num), None)
+        if loto_step is not None and not bool(loto_step.get("completed", False)):
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Step {loto_step_num} (LOTO / zero-energy verification) must be completed "
+                    f"before ticking Step {step_number}."
+                ),
+            )
+
+    target_step["completed"] = payload.completed
+    if not payload.completed:
+        for step in steps:
+            if int(step.get("step", -1)) > step_number:
+                step["completed"] = False
+
+    # Assign a fresh list copy so SQLAlchemy always marks the JSON column dirty
+    wo.execution_steps = [*steps]
+    db.commit()
+    db.refresh(wo)
+    return {
+        "work_order_id": wo.id,
+        "step": target_step,
+        "execution_steps": wo.execution_steps,
+        "work_order": _serialize_work_order(db, wo),
+        "safety_note": "Dashboard checklist tick is a workflow aid and not proof of physical zero-energy verification.",
     }

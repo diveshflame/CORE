@@ -1,10 +1,13 @@
 import { useState } from 'react'
-import type { RecoveryPlan } from '../types'
+import { fetchSourceDetail } from '../api'
+import type { RecoveryOption, RecoveryPlan, SourceDetail } from '../types'
 
 interface RecommendedPlanProps {
   plan: RecoveryPlan
   sources: string[]
   downtimeCostPerMin: number
+  isSelectingOption?: boolean
+  onSelectOption?: (option: RecoveryOption) => Promise<void>
 }
 
 function describeSource(sourceId: string): { kind: string; label: string } {
@@ -36,17 +39,61 @@ export function RecommendedPlan({
   plan,
   sources,
   downtimeCostPerMin,
+  isSelectingOption = false,
+  onSelectOption,
 }: RecommendedPlanProps) {
   const [showCompare, setShowCompare] = useState(false)
+  const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null)
+  const [sourceDetail, setSourceDetail] = useState<SourceDetail | null>(null)
+  const [sourceLoading, setSourceLoading] = useState(false)
+  const [sourceError, setSourceError] = useState<string | null>(null)
 
   const allInStock = plan.parts.length > 0 && plan.parts.every((p) => p.in_stock)
-  const mergedSources = Array.from(new Set([...plan.sources, ...sources]))
-  const baselineRebuildMin = 240
-  const minutesSaved = Math.max(0, baselineRebuildMin - plan.estimated_recovery_min)
-  const dollarsSaved = minutesSaved * downtimeCostPerMin
+  const consideredSources = Array.from(new Set(plan.considered_sources ?? []))
+  const consideredSet = new Set(consideredSources)
+  const mergedSources = Array.from(
+    new Set([...plan.sources, ...sources].filter((s) => !consideredSet.has(s))),
+  )
+
+  // D4: Compute savings from actual compared alternative (not a hardcoded 240-min baseline)
+  const alternativeOptions = plan.options_compared.filter((opt) => !opt.recommended)
+  const baselineOption =
+    alternativeOptions.length > 0
+      ? alternativeOptions.reduce((longest, curr) =>
+          curr.estimated_recovery_min > longest.estimated_recovery_min ? curr : longest,
+        )
+      : null
+  const minutesSaved = baselineOption
+    ? Math.max(0, baselineOption.estimated_recovery_min - plan.estimated_recovery_min)
+    : null
+  const dollarsSaved = minutesSaved !== null ? minutesSaved * downtimeCostPerMin : null
 
   const primaryOption =
     plan.options_compared.find((opt) => opt.recommended) ?? plan.options_compared[0]
+
+  async function handleInspectSource(sourceId: string) {
+    if (selectedSourceId === sourceId) {
+      setSelectedSourceId(null)
+      setSourceDetail(null)
+      setSourceError(null)
+      return
+    }
+    setSelectedSourceId(sourceId)
+    setSourceLoading(true)
+    setSourceError(null)
+    setSourceDetail(null)
+    try {
+      const detail = await fetchSourceDetail(sourceId)
+      setSourceDetail(detail)
+    } catch (err) {
+      const info = describeSource(sourceId)
+      setSourceError(
+        err instanceof Error ? err.message : `Could not load details for ${info.label}.`,
+      )
+    } finally {
+      setSourceLoading(false)
+    }
+  }
 
   return (
     <div className="plan-stack">
@@ -76,10 +123,19 @@ export function RecommendedPlan({
           <div className="kpi-card">
             <span className="kpi-label">Est. Recovery Time</span>
             <span className="kpi-value mono">{plan.estimated_recovery_min} min</span>
+            {plan.matched_incident_number ? (
+              <span className="kpi-sub">
+                Based on past incident INC-{plan.matched_incident_number}
+              </span>
+            ) : null}
           </div>
-          <div className="kpi-card">
-            <span className="kpi-label">Confidence</span>
+          <div
+            className="kpi-card"
+            title="Model-estimated confidence score (LLM estimate, not statistically calibrated)"
+          >
+            <span className="kpi-label">Model-estimated</span>
             <span className="kpi-value mono ok-text">{plan.confidence_pct}%</span>
+            <span className="kpi-sub">LLM estimate</span>
           </div>
           <div className="kpi-card">
             <span className="kpi-label">Parts Status</span>
@@ -89,7 +145,14 @@ export function RecommendedPlan({
           </div>
           <div className="kpi-card">
             <span className="kpi-label">Est. Downtime Saved</span>
-            <span className="kpi-value mono accent-text">${dollarsSaved.toLocaleString()}</span>
+            <span className="kpi-value mono accent-text">
+              {dollarsSaved !== null ? `$${dollarsSaved.toLocaleString()}` : '—'}
+            </span>
+            <span className="kpi-sub">
+              {baselineOption && minutesSaved !== null
+                ? `Saves ${minutesSaved} min vs ${baselineOption.estimated_recovery_min} min alt`
+                : 'No compared baseline'}
+            </span>
           </div>
         </div>
 
@@ -136,24 +199,103 @@ export function RecommendedPlan({
                 {opt.compatibility_notes && (
                   <div className="compare-meta">Compatibility: {opt.compatibility_notes}</div>
                 )}
+                <div className="compare-actions">
+                  {opt.recommended ? (
+                    <span className="compare-selected-badge">Selected option</span>
+                  ) : (
+                    onSelectOption && (
+                      <button
+                        type="button"
+                        className="btn-secondary btn-compact"
+                        disabled={isSelectingOption}
+                        onClick={() => void onSelectOption(opt)}
+                      >
+                        {isSelectingOption ? 'Creating draft...' : 'Select & Draft Option'}
+                      </button>
+                    )
+                  )}
+                </div>
               </div>
             ))}
           </div>
         )}
 
         <div className="sources-section" aria-label="Grounded sources">
-          <div className="sources-label">Based on verified sources</div>
+          <div className="sources-label">Supporting sources (click to inspect)</div>
           <div className="sources-row">
             {mergedSources.map((src) => {
               const info = describeSource(src)
+              const isActive = selectedSourceId === src
               return (
-                <span key={src} className="source-badge" title={info.label}>
+                <button
+                  key={src}
+                  type="button"
+                  className={`source-badge source-badge-btn ${isActive ? 'source-badge-active' : ''}`}
+                  title={`Inspect ${info.label}`}
+                  onClick={() => void handleInspectSource(src)}
+                >
                   <span className="source-kind">{info.kind}</span>
                   <span className="mono">{src}</span>
-                </span>
+                </button>
               )
             })}
           </div>
+          {consideredSources.length > 0 && (
+            <div className="considered-sources-block">
+              <div className="sources-label">Considered, ruled out</div>
+              <div className="sources-row">
+                {consideredSources.map((src) => {
+                  const info = describeSource(src)
+                  const isActive = selectedSourceId === src
+                  return (
+                    <button
+                      key={src}
+                      type="button"
+                      className={`source-badge source-badge-btn source-ruled-out ${isActive ? 'source-badge-active' : ''}`}
+                      title={`Inspect ${info.label}`}
+                      onClick={() => void handleInspectSource(src)}
+                    >
+                      <span className="source-kind">{info.kind}</span>
+                      <span className="mono">{src}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+          {selectedSourceId && (
+            <div className="source-drawer" role="region" aria-label={`Source details for ${selectedSourceId}`}>
+              <div className="source-drawer-header">
+                <div>
+                  <span className="source-kind">{sourceDetail?.kind ?? describeSource(selectedSourceId).kind}</span>{' '}
+                  <strong className="mono">{selectedSourceId}</strong>
+                  {sourceDetail?.title && <div className="source-drawer-title">{sourceDetail.title}</div>}
+                </div>
+                <button
+                  type="button"
+                  className="btn-secondary btn-compact"
+                  onClick={() => {
+                    setSelectedSourceId(null)
+                    setSourceDetail(null)
+                    setSourceError(null)
+                  }}
+                >
+                  Close
+                </button>
+              </div>
+              {sourceLoading && <div className="source-drawer-meta">Loading source passage...</div>}
+              {sourceError && <div className="source-drawer-error">{sourceError}</div>}
+              {sourceDetail && (
+                <>
+                  {sourceDetail.location && (
+                    <div className="source-drawer-meta">{sourceDetail.location}</div>
+                  )}
+                  <pre className="source-drawer-passage">{sourceDetail.passage}</pre>
+                </>
+              )}
+            </div>
+          )}
         </div>
       </section>
     </div>

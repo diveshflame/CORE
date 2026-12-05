@@ -187,16 +187,19 @@ export const INITIAL_PREVIEW_WORK_ORDER: WorkOrderInfo = {
 export const QUICK_PROMPTS = [
   {
     label: 'CNC K-402 · Alarm E-914 (Locked bearings)',
+    machineId: 'K-402',
     prompt:
       'Spindle drive on CNC K-402 tripped with Alarm E-914. Bearings locked. Current 84.2 A, vibration 8.4 mm/s, bearing temp 112 C. Recommend the best recovery plan and draft a work order for review.',
   },
   {
     label: 'CNC K-405 · Out-of-stock approved alternate',
+    machineId: 'K-405',
     prompt:
       'CNC K-405 tripped with Alarm E-914 during a 15,000 RPM finishing pass. Vibration 7.9 mm/s, bearing temp 106 C, current 79.5 A. Check stock for SKF-7014-HV, recommend the fastest approved alternate, and draft a work order.',
   },
   {
     label: 'CNC K-402 · Alarm E-912 (Thermal warning)',
+    machineId: 'K-402',
     prompt:
       'CNC K-402 raised Alarm E-912 thermal warning. Bearing temp 88 C, current 41 A, vibration 2.4 mm/s. Recommend the fix and draft a work order.',
   },

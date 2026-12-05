@@ -94,7 +94,7 @@ DOCUMENTS: list[dict[str, Any]] = [
                 ),
             },
             {
-                "heading": "SOP LOTO E-12: Zero-Energy Verification Checklist",
+                "heading": "SOP LOTO E-12: Zero-Energy Verification & Restore/Release Checklist",
                 "body": (
                     "Step 1 of every K-Series spindle maintenance work order is Zero-Energy Verification (LOTO #E-12):\n\n"
                     "1. Attempt machine start at operator console (TRY-START) and confirm zero motion or energization.\n"
@@ -102,6 +102,10 @@ DOCUMENTS: list[dict[str, Any]] = [
                     "3. Verify pneumatic pressure gauge reads 0 PSI on spindle drawbar manifold.\n"
                     "4. Confirm spindle shaft is stationary and thermal guard temperature is safe to handle with insulated gloves.\n"
                     "5. Sign LOTO E-12 verification tag before proceeding to cartridge extraction.\n\n"
+                    "Restore & Release LOTO E-12 (Before Re-Energizing):\n"
+                    "[TODO - HUMAN MAINTENANCE ENGINEER: Supply approved LOTO E-12 Restore & Release procedure "
+                    "(area clearance, tool accountability, padlock/tag removal authorization, pneumatic/coolant "
+                    "restoration sequence, and 480V re-energization sign-off).]\n\n"
                     "Note: For CNC Mill M-201 (Bay 03-A), follow procedure LOTO E-07 instead of E-12."
                 ),
             },
@@ -138,7 +142,11 @@ DOCUMENTS: list[dict[str, Any]] = [
                     "  Step 1: Zero-energy verification (LOTO #E-12).\n"
                     "  Step 2: Extract quick-release cartridge. Torque 72 Nm, Tool #PUL-402.\n"
                     "  Step 3: Seat pre-calibrated ceramic bearing pack (SKF-7014) and Viton shaft seal (SR-402).\n"
-                    "  Step 4: Inverter gate reset & 1,000 RPM test sweep; verify current < 48 A, vibration < 4.5 mm/s, temp < 70 C.\n\n"
+                    "  Step 4: Restore and release LOTO E-12 [TODO - HUMAN MAINTENANCE ENGINEER: link approved LOTO E-12 release checklist].\n"
+                    "  Step 5: Inverter gate reset [TODO - HUMAN MAINTENANCE ENGINEER: supply OEM step-by-step inverter/PLC fault register reset procedure] "
+                    "& 1,000 RPM test sweep.\n"
+                    "- Post-Test Pass/Fail Criteria (sourced from K-402 limits): PASS if current < 48 A, RMS vibration < 4.5 mm/s, "
+                    "and bearing temp < 70 C. [TODO - HUMAN MAINTENANCE ENGINEER: specify required test sweep duration and fail/escalation actions.]\n\n"
                     "Option B - Full Spindle Frame Dismount & Bench Rebuild:\n"
                     "- Estimated Recovery Time: 240 minutes. Required only if spindle housing bore is scored or shaft runout > 0.01 mm.\n\n"
                     "Option C - Expedited OEM Supplier Delivery:\n"

@@ -5,6 +5,7 @@ interface IncidentHeaderProps {
   alarm: AlarmInfo | null
   downtimeSeconds: number
   backendConnected: boolean
+  usingMockData: boolean
   onSelectMachine: (machineId: string) => void
 }
 
@@ -20,6 +21,7 @@ export function IncidentHeader({
   alarm,
   downtimeSeconds,
   backendConnected,
+  usingMockData,
   onSelectMachine,
 }: IncidentHeaderProps) {
   const costPerMin = machine.downtime_cost_per_min
@@ -83,7 +85,7 @@ export function IncidentHeader({
             <span className="conn-indicator" />
             {backendConnected ? 'Connected to plant systems' : 'Backend offline (preview)'}
           </span>
-          <span className="sim-note">All data shown is simulated</span>
+          {usingMockData && <span className="sim-note">All data shown is simulated</span>}
         </div>
       </div>
     </header>

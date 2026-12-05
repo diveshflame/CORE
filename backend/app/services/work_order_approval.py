@@ -255,9 +255,18 @@ def commit_work_order_and_reserve(
         # Idempotent replay handling when already committed/approved
         if wo.status in ("APPROVED", "COMMITTED"):
             if not idempotent:
-                raise ValueError(
+                reason = (
                     f"Work order '{wo.id}' has status '{wo.status}' and cannot be approved (must be DRAFT)."
                 )
+                _record_rejection(
+                    norm_wo,
+                    event_type="DUPLICATE_APPROVAL_REJECTED",
+                    reason=reason,
+                    auth_mode=norm_mode,
+                    actor=effective_actor,
+                    session_id=session_id,
+                )
+                raise ValueError(reason)
             existing_res = db.scalars(
                 select(PartReservation).where(PartReservation.work_order_id == wo.id)
             ).all()

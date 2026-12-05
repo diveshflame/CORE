@@ -1,12 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   approveWorkOrder,
+  BACKEND_UNREACHABLE_MESSAGE,
   checkBackendHealth,
   fetchMachineContext,
   listWorkOrders,
   requestWorkOrderChanges,
+  selectRecoveryOption,
   sendIncidentChat,
   toggleExecutionStep,
+  toggleWorkOrderStep,
 } from './api'
 import { ApprovalBar } from './components/ApprovalBar'
 import { ExecutionSteps } from './components/ExecutionSteps'
@@ -25,17 +28,36 @@ import type {
   AlarmInfo,
   ChatMessage,
   MachineInfo,
+  RecoveryOption,
   RecoveryPlan,
   ToolCallRecord,
   WorkOrderInfo,
 } from './types'
 
-// Matches the wireframe's starting downtime clock (00:34:12 = 2052s)
-const INITIAL_DOWNTIME_SECONDS = 34 * 60 + 12
+function computeElapsedSeconds(
+  startedAtIso: string | null,
+  nowMs: number,
+  endedAtIso?: string | null,
+): number {
+  if (!startedAtIso) {
+    return 0
+  }
+  const startMs = Date.parse(startedAtIso)
+  if (Number.isNaN(startMs)) {
+    return 0
+  }
+  const endMs = endedAtIso ? Date.parse(endedAtIso) : nowMs
+  if (Number.isNaN(endMs)) {
+    return 0
+  }
+  return Math.max(0, Math.floor((endMs - startMs) / 1000))
+}
 
 function App() {
   const [backendConnected, setBackendConnected] = useState(false)
-  const [downtimeSeconds, setDowntimeSeconds] = useState(INITIAL_DOWNTIME_SECONDS)
+  const [usingMockData, setUsingMockData] = useState(true)
+  const [incidentStartedAt, setIncidentStartedAt] = useState<string | null>(null)
+  const [nowMs, setNowMs] = useState(() => Date.now())
   const [sessionId, setSessionId] = useState<string | null>(null)
 
   const [machine, setMachine] = useState<MachineInfo>(INITIAL_MACHINE)
@@ -48,88 +70,150 @@ function App() {
   const [isLiveDraft, setIsLiveDraft] = useState(false)
 
   const [isSending, setIsSending] = useState(false)
+  const [isSelectingOption, setIsSelectingOption] = useState(false)
   const [elapsedMs, setElapsedMs] = useState<number | null>(null)
   const [chatError, setChatError] = useState<string | null>(null)
+  const [lastFailedChat, setLastFailedChat] = useState<{
+    text: string
+    options?: { resetSession?: boolean; machineIdOverride?: string }
+  } | null>(null)
   const [isApproving, setIsApproving] = useState(false)
   const [approvalFeedback, setApprovalFeedback] = useState<string | null>(null)
 
-  // Live ticking downtime clock (stops once the work order is approved)
+  // D4: Derive downtime clock from actual incident start timestamp in data (freezes on APPROVED)
   useEffect(() => {
-    if (workOrder.status === 'APPROVED') {
+    if (!incidentStartedAt || workOrder.status === 'APPROVED') {
       return undefined
     }
     const timer = window.setInterval(() => {
-      setDowntimeSeconds((prev) => prev + 1)
+      setNowMs(Date.now())
     }, 1000)
     return () => window.clearInterval(timer)
-  }, [workOrder.status])
+  }, [incidentStartedAt, workOrder.status])
 
-  // Initial hydration from M6 backend
+  const downtimeSeconds = computeElapsedSeconds(
+    incidentStartedAt,
+    nowMs,
+    workOrder.status === 'APPROVED' ? workOrder.approved_at : null,
+  )
+
+  const hydrateMachineAndWorkOrder = useCallback(async (machineId: string) => {
+    try {
+      const ctx = await fetchMachineContext(machineId)
+      setBackendConnected(true)
+      setUsingMockData(false)
+      setMachine(ctx.machine)
+      setAlarm(ctx.alarm)
+      setIncidentStartedAt(ctx.incident_started_at ?? null)
+    } catch {
+      setBackendConnected(false)
+    }
+
+    try {
+      const allOrders = await listWorkOrders(undefined, machineId)
+      setBackendConnected(true)
+      const activeOrder = allOrders.find((wo) =>
+        ['DRAFT', 'CHANGES_REQUESTED', 'APPROVED'].includes(wo.status),
+      )
+      if (activeOrder) {
+        setUsingMockData(false)
+        setWorkOrder(activeOrder)
+        setIsLiveDraft(true)
+        if (activeOrder.created_at) {
+          setIncidentStartedAt((prev) => prev ?? activeOrder.created_at)
+        }
+        if (activeOrder.execution_steps && activeOrder.execution_steps.length > 0) {
+          setPlan((prev) => ({
+            ...prev,
+            machine_id: activeOrder.machine_id,
+            alarm_code: activeOrder.alarm_code,
+            recommended_option: activeOrder.recommended_option || prev.recommended_option,
+            estimated_recovery_min: activeOrder.estimated_recovery_min || prev.estimated_recovery_min,
+            loto_procedure_id: activeOrder.loto_procedure_id || prev.loto_procedure_id,
+            steps: activeOrder.execution_steps.map((s) => ({
+              step: s.step,
+              instruction: s.instruction,
+              tool: s.tool ?? null,
+              torque_nm: s.torque_nm ?? null,
+              completed: Boolean(s.completed),
+            })),
+            sources: activeOrder.sources.length > 0 ? activeOrder.sources : prev.sources,
+            draft_work_order_id: activeOrder.id,
+          }))
+        }
+        if (activeOrder.sources.length > 0) {
+          setSources(activeOrder.sources)
+        }
+      } else {
+        setWorkOrder(INITIAL_PREVIEW_WORK_ORDER)
+        setIsLiveDraft(false)
+      }
+    } catch {
+      // Keep current work order bar on transient failure
+    }
+  }, [])
+
+  // Initial hydration + periodic health polling (D3)
   useEffect(() => {
     let cancelled = false
 
-    async function hydrate() {
+    async function checkAndHydrate() {
       const ok = await checkBackendHealth()
       if (cancelled) {
         return
       }
       setBackendConnected(ok)
-      if (!ok) {
-        return
-      }
-
-      try {
-        const ctx = await fetchMachineContext('K-402')
-        if (!cancelled) {
-          setMachine(ctx.machine)
-          setAlarm(ctx.alarm)
-        }
-      } catch {
-        // Keep fallback mock telemetry if backend query fails
-      }
-
-      try {
-        const drafts = await listWorkOrders('DRAFT')
-        if (!cancelled && drafts.length > 0) {
-          setWorkOrder(drafts[0])
-          setIsLiveDraft(true)
-        }
-      } catch {
-        // Keep preview work order bar
+      if (ok) {
+        await hydrateMachineAndWorkOrder('K-402')
       }
     }
 
-    void hydrate()
+    void checkAndHydrate()
+
+    const healthTimer = window.setInterval(() => {
+      void checkBackendHealth().then((ok) => {
+        if (!cancelled) {
+          setBackendConnected(ok)
+        }
+      })
+    }, 15000)
+
     return () => {
       cancelled = true
+      window.clearInterval(healthTimer)
     }
-  }, [])
+  }, [hydrateMachineAndWorkOrder])
 
   async function handleSelectMachine(machineId: string) {
-    if (!backendConnected) {
-      return
-    }
-    try {
-      const ctx = await fetchMachineContext(machineId)
-      setMachine(ctx.machine)
-      setAlarm(ctx.alarm)
-    } catch {
-      // Ignore selection error when offline
-    }
+    await hydrateMachineAndWorkOrder(machineId)
   }
 
-  async function handleSendMessage(text: string) {
+  async function handleSendMessage(
+    text: string,
+    options?: { resetSession?: boolean; machineIdOverride?: string },
+  ) {
     setIsSending(true)
     setChatError(null)
     setApprovalFeedback(null)
+    const activeSessionId = options?.resetSession ? null : sessionId
+    const activeMachineId = options?.machineIdOverride ?? machine.id
+    if (options?.resetSession) {
+      setSessionId(null)
+    }
     try {
       const response = await sendIncidentChat({
         message: text,
-        session_id: sessionId,
-        machine_id: machine.id,
+        session_id: activeSessionId,
+        machine_id: activeMachineId,
         technician: 'M. Vasquez (Lead technician)',
       })
+      setBackendConnected(true)
+      setUsingMockData(false)
+      setLastFailedChat(null)
       setSessionId(response.session_id)
+      if (response.started_at) {
+        setIncidentStartedAt(response.started_at)
+      }
       setMessages(response.messages)
       setToolCalls(response.tool_calls)
       setElapsedMs(response.elapsed_ms)
@@ -150,18 +234,125 @@ function App() {
         setIsLiveDraft(true)
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to contact C.O.R.E. backend'
+      const msg = err instanceof Error ? err.message : BACKEND_UNREACHABLE_MESSAGE
+      if (
+        msg === BACKEND_UNREACHABLE_MESSAGE ||
+        msg.includes('Failed to fetch') ||
+        msg.includes('HTTP 502') ||
+        msg.includes('HTTP 503')
+      ) {
+        setBackendConnected(false)
+      }
+      setLastFailedChat({ text, options })
       setChatError(msg)
     } finally {
       setIsSending(false)
     }
   }
 
+  function handleRetryLastMessage() {
+    if (lastFailedChat) {
+      void handleSendMessage(lastFailedChat.text, lastFailedChat.options)
+    } else {
+      void hydrateMachineAndWorkOrder(machine.id)
+    }
+  }
+
+  async function handleSelectOption(option: RecoveryOption) {
+    setIsSelectingOption(true)
+    setApprovalFeedback(null)
+    try {
+      const partsPayload = plan.parts.map((p) => ({
+        part_number: p.part_number,
+        quantity: p.quantity,
+        name: p.name,
+        in_stock: p.in_stock,
+        available_quantity: p.available_quantity ?? null,
+        warehouse_location: p.warehouse_location ?? null,
+        is_alternate: Boolean(p.is_alternate),
+        approval_ref: p.approval_ref ?? null,
+      }))
+      const stepsPayload = plan.steps.map((s) => ({
+        step: s.step,
+        instruction: s.instruction,
+        tool: s.tool ?? null,
+        torque_nm: s.torque_nm ?? null,
+        completed: false,
+      }))
+      const activeSources = Array.from(new Set([...plan.sources, ...sources]))
+      const res = await selectRecoveryOption(machine.id, {
+        option_name: option.name,
+        summary: option.summary,
+        estimated_recovery_min: option.estimated_recovery_min,
+        alarm_code: alarm?.alarm_code ?? plan.alarm_code,
+        loto_procedure_id: plan.loto_procedure_id,
+        parts_requested: partsPayload,
+        execution_steps: stepsPayload,
+        sources: activeSources.length > 0 ? activeSources : ['MAN-K402-E914'],
+        session_id: sessionId,
+      })
+      setBackendConnected(true)
+      setUsingMockData(false)
+      setWorkOrder(res.work_order)
+      setIsLiveDraft(true)
+      setPlan((prev) => ({
+        ...prev,
+        recommended_option: option.name,
+        estimated_recovery_min: option.estimated_recovery_min,
+        draft_work_order_id: res.work_order_id,
+        options_compared: prev.options_compared.map((opt) => ({
+          ...opt,
+          recommended: opt.name === option.name,
+        })),
+      }))
+      setApprovalFeedback(
+        `Draft work order ${res.work_order_id} created for "${option.name}". Review and approve to reserve parts.`,
+      )
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : BACKEND_UNREACHABLE_MESSAGE
+      if (msg === BACKEND_UNREACHABLE_MESSAGE) {
+        setBackendConnected(false)
+      }
+      setApprovalFeedback(`Error: ${msg}`)
+    } finally {
+      setIsSelectingOption(false)
+    }
+  }
+
   function handleToggleStep(stepNumber: number, completed: boolean) {
-    setPlan((prev) => ({
-      ...prev,
-      steps: prev.steps.map((s) => (s.step === stepNumber ? { ...s, completed } : s)),
-    }))
+    // D21: Execution step checkboxes are read-only until the work order is APPROVED
+    if (workOrder.status !== 'APPROVED') {
+      return
+    }
+    setPlan((prev) => {
+      const lotoStep =
+        prev.steps.find((s) => /loto|zero[- ]energy/i.test(s.instruction)) ?? prev.steps[0]
+      if (completed && lotoStep && stepNumber > lotoStep.step && !lotoStep.completed) {
+        return prev
+      }
+      return {
+        ...prev,
+        steps: prev.steps.map((s) => {
+          if (s.step === stepNumber) {
+            return { ...s, completed }
+          }
+          if (!completed && s.step > stepNumber) {
+            return { ...s, completed: false }
+          }
+          return s
+        }),
+      }
+    })
+    if (isLiveDraft) {
+      void toggleWorkOrderStep(workOrder.id, stepNumber, completed)
+        .then((res) => {
+          setBackendConnected(true)
+          setWorkOrder(res.work_order)
+        })
+        .catch(() => {
+          // Optimistic update remains visible on transient error
+        })
+    }
     if (sessionId) {
       void toggleExecutionStep(sessionId, stepNumber, completed).catch(() => {
         // Optimistic update remains visible even if backend session expired
@@ -176,7 +367,9 @@ function App() {
     setIsApproving(true)
     setApprovalFeedback(null)
     try {
-      const res = await approveWorkOrder(workOrder.id, approvedBy)
+      const res = await approveWorkOrder(workOrder.id, approvedBy, sessionId)
+      setBackendConnected(true)
+      setUsingMockData(false)
       setWorkOrder(res.work_order)
       setApprovalFeedback(
         `Work order ${res.work_order_id} approved. ${res.reservations.length} part reservation(s) created in inventory.`,
@@ -193,19 +386,32 @@ function App() {
     if (!isLiveDraft) {
       return
     }
+    const targetWoId = workOrder.id
     setIsApproving(true)
     setApprovalFeedback(null)
+    let requestedOk = false
     try {
-      const res = await requestWorkOrderChanges(workOrder.id, requestedBy, comment)
+      const res = await requestWorkOrderChanges(targetWoId, requestedBy, comment, sessionId)
+      setBackendConnected(true)
+      setUsingMockData(false)
       setWorkOrder(res.work_order)
       setApprovalFeedback(
-        `Changes requested on ${workOrder.id}. No parts were reserved; send revision notes in the chat panel.`,
+        `Changes requested on ${targetWoId}. Sending notes to C.O.R.E. to revise ${targetWoId} back to DRAFT...`,
       )
+      requestedOk = true
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Change request failed'
       setApprovalFeedback(`Error: ${msg}`)
     } finally {
       setIsApproving(false)
+    }
+
+    if (requestedOk) {
+      const revisionPrompt =
+        `Revision requested on ${targetWoId} by ${requestedBy}: ${comment}\n` +
+        `Please revise work order ${targetWoId} in place (keeping work_order_id="${targetWoId}") ` +
+        `as a DRAFT to address these notes and summarize what changed.`
+      await handleSendMessage(revisionPrompt)
     }
   }
 
@@ -216,8 +422,22 @@ function App() {
         alarm={alarm}
         downtimeSeconds={downtimeSeconds}
         backendConnected={backendConnected}
+        usingMockData={usingMockData}
         onSelectMachine={(id) => void handleSelectMachine(id)}
       />
+
+      {!backendConnected && (
+        <div className="offline-banner" role="alert">
+          <span>{BACKEND_UNREACHABLE_MESSAGE}</span>
+          <button
+            type="button"
+            className="btn-secondary btn-compact"
+            onClick={() => void hydrateMachineAndWorkOrder(machine.id)}
+          >
+            Retry connection
+          </button>
+        </div>
+      )}
 
       <main className="dashboard-grid">
         <div className="col-left">
@@ -227,6 +447,7 @@ function App() {
             isSending={isSending}
             elapsedMs={elapsedMs}
             errorMessage={chatError}
+            onRetryLastMessage={handleRetryLastMessage}
             onSendMessage={handleSendMessage}
           />
           <FaultEvidence alarm={alarm} />
@@ -237,10 +458,14 @@ function App() {
             plan={plan}
             sources={sources}
             downtimeCostPerMin={machine.downtime_cost_per_min}
+            isSelectingOption={isSelectingOption}
+            onSelectOption={handleSelectOption}
           />
           <ExecutionSteps
             steps={plan.steps}
             lotoProcedureId={plan.loto_procedure_id}
+            matchedIncidentNumber={plan.matched_incident_number}
+            isApproved={workOrder.status === 'APPROVED'}
             onToggleStep={handleToggleStep}
           />
         </div>
@@ -248,8 +473,10 @@ function App() {
 
       <ApprovalBar
         workOrder={workOrder}
+        planParts={plan.parts}
         isLiveDraft={isLiveDraft}
         isSubmitting={isApproving}
+        isRevising={isSending && workOrder.status === 'CHANGES_REQUESTED'}
         feedbackMessage={approvalFeedback}
         onApprove={handleApprove}
         onRequestChanges={handleRequestChanges}

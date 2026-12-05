@@ -3,16 +3,28 @@ import type { ExecutionStep } from '../types'
 interface ExecutionStepsProps {
   steps: ExecutionStep[]
   lotoProcedureId: string
+  matchedIncidentNumber?: number | null
+  isApproved: boolean
   onToggleStep: (stepNumber: number, completed: boolean) => void
+}
+
+function findLotoStep(steps: ExecutionStep[]): ExecutionStep | undefined {
+  return (
+    steps.find((s) => /loto|zero[- ]energy/i.test(s.instruction)) ?? steps[0]
+  )
 }
 
 export function ExecutionSteps({
   steps,
   lotoProcedureId,
+  matchedIncidentNumber,
+  isApproved,
   onToggleStep,
 }: ExecutionStepsProps) {
   const completedCount = steps.filter((s) => s.completed).length
   const progressPct = steps.length > 0 ? Math.round((completedCount / steps.length) * 100) : 0
+  const lotoStep = findLotoStep(steps)
+  const lotoDone = lotoStep ? lotoStep.completed : true
   const nextStepNumber = steps.find((s) => !s.completed)?.step ?? null
 
   return (
@@ -33,18 +45,28 @@ export function ExecutionSteps({
         <div className="steps-progress-fill" style={{ width: `${progressPct}%` }} />
       </div>
 
+      {!isApproved && (
+        <div className="steps-readonly-banner">
+          Read-only until work order is APPROVED. Approve &amp; reserve parts first before ticking
+          execution steps.
+        </div>
+      )}
+
       <ol className="steps-list">
         {steps.map((step) => {
-          const isNext = step.step === nextStepNumber
+          const isLocked = lotoStep !== undefined && step.step > lotoStep.step && !lotoDone
+          const isDisabled = !isApproved || isLocked
+          const isNext = isApproved && step.step === nextStepNumber && !isLocked
           return (
             <li
               key={step.step}
-              className={`step-item ${step.completed ? 'step-done' : ''} ${isNext ? 'step-next' : ''}`}
+              className={`step-item ${step.completed ? 'step-done' : ''} ${isNext ? 'step-next' : ''} ${isDisabled ? 'step-locked' : ''}`}
             >
               <label className="step-label">
                 <input
                   type="checkbox"
                   checked={step.completed}
+                  disabled={isDisabled}
                   onChange={(e) => onToggleStep(step.step, e.target.checked)}
                 />
                 <span className="step-num mono">0{step.step}</span>
@@ -53,6 +75,19 @@ export function ExecutionSteps({
                   <span className="step-tags">
                     {step.torque_nm ? <span className="step-tag">Torque {step.torque_nm} Nm</span> : null}
                     {step.tool ? <span className="step-tag">Tool #{step.tool}</span> : null}
+                    {(step.torque_nm || step.tool) && matchedIncidentNumber ? (
+                      <span
+                        className="step-tag provenance-tag"
+                        title="Field-recorded value from maintenance history, not manual-certified"
+                      >
+                        Based on past incident INC-{matchedIncidentNumber}
+                      </span>
+                    ) : null}
+                    {isLocked && lotoStep && (
+                      <span className="step-tag locked-tag">
+                        Locked until Step 0{lotoStep.step} (LOTO)
+                      </span>
+                    )}
                     {isNext && <span className="step-tag next-tag">Next step</span>}
                   </span>
                 </span>

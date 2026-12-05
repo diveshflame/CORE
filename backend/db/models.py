@@ -163,6 +163,7 @@ class WorkOrder(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     approved_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    review_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     machine: Mapped[Machine] = relationship(back_populates="work_orders")
     reservations: Mapped[list[PartReservation]] = relationship(

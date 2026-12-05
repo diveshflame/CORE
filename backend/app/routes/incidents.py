@@ -22,8 +22,20 @@ from backend.app.services.workflow_state import (
     record_audit_event,
     transition_session_state,
 )
-from backend.db.models import Alarm, ConfirmationToken, IncidentSession, InventoryPart, Machine, WorkOrder
+from backend.db.models import (
+    Alarm,
+    ApprovedAlternate,
+    ConfirmationToken,
+    IncidentSession,
+    InventoryPart,
+    Machine,
+    MaintenanceIncident,
+    Supplier,
+    WorkOrder,
+)
 from backend.db.session import get_db
+from backend.tools.draft_work_order import draft_work_order
+from backend.tools.retrieval import get_retriever
 
 router = APIRouter(prefix="/api", tags=["incidents"])
 
@@ -156,6 +168,7 @@ def _serialize_work_order_summary(db: Session, work_order_id: str | None) -> dic
         "created_at": wo.created_at.isoformat(),
         "approved_at": wo.approved_at.isoformat() if wo.approved_at else None,
         "approved_by": wo.approved_by,
+        "review_notes": wo.review_notes,
         "expected_confirmation_phrase": expected_confirmation_phrase(wo.id),
         "has_active_confirmation_token": active_token is not None,
     }
@@ -202,6 +215,19 @@ class LotoAckRequest(BaseModel):
     loto_procedure_id: str = Field(min_length=1)
 
 
+class SelectOptionRequest(BaseModel):
+    option_name: str = Field(min_length=1)
+    summary: str = ""
+    estimated_recovery_min: int = Field(ge=1)
+    alarm_code: str = Field(min_length=1)
+    loto_procedure_id: str = Field(min_length=1)
+    parts_requested: list[dict[str, Any]] = Field(default_factory=list)
+    execution_steps: list[dict[str, Any]] = Field(default_factory=list)
+    sources: list[str] = Field(min_length=1)
+    session_id: str | None = None
+    assignee: str | None = "M. Vasquez (#4091)"
+
+
 @router.get("/machines")
 def list_machines(db: Session = Depends(get_db)) -> dict[str, Any]:
     machines = db.scalars(select(Machine).order_by(Machine.id)).all()
@@ -219,7 +245,27 @@ def get_machine_context(
     machine_data, alarm_data = _serialize_machine_with_alarm(db, machine_id, alarm_code)
     if machine_data is None:
         raise HTTPException(status_code=404, detail=f"Machine '{machine_id}' not found.")
-    return {"machine": machine_data, "alarm": alarm_data}
+    norm_machine = machine_data["id"]
+    latest_wo = db.scalar(
+        select(WorkOrder)
+        .where(WorkOrder.machine_id == norm_machine)
+        .order_by(WorkOrder.created_at.desc())
+    )
+    latest_session = db.scalar(
+        select(IncidentSession)
+        .where(IncidentSession.asset_id == norm_machine)
+        .order_by(IncidentSession.started_at.desc())
+    )
+    incident_started_at: str | None = None
+    if latest_wo is not None and latest_wo.created_at is not None:
+        incident_started_at = latest_wo.created_at.isoformat()
+    elif latest_session is not None and latest_session.started_at is not None:
+        incident_started_at = latest_session.started_at.isoformat()
+    return {
+        "machine": machine_data,
+        "alarm": alarm_data,
+        "incident_started_at": incident_started_at,
+    }
 
 
 @router.post("/incidents/chat")
@@ -409,6 +455,16 @@ def get_incident_plan(session_id: str, db: Session = Depends(get_db)) -> dict[st
     }
 
 
+def _find_loto_step_number(steps: list[dict[str, Any]]) -> int | None:
+    if not steps:
+        return None
+    for step in steps:
+        instr = str(step.get("instruction", "")).lower()
+        if "loto" in instr or "zero-energy" in instr or "zero energy" in instr:
+            return int(step.get("step", 1))
+    return int(steps[0].get("step", 1))
+
+
 @router.post("/incidents/{session_id}/steps/{step_number}")
 def update_incident_step(
     session_id: str,
@@ -422,25 +478,42 @@ def update_incident_step(
 
     plan_dict = dict(record.plan)
     steps = [dict(s) for s in plan_dict.get("steps", [])]
-    updated_step = None
-    for step in steps:
-        if int(step.get("step", -1)) == step_number:
-            step["completed"] = payload.completed
-            updated_step = step
-            break
-
-    if updated_step is None:
+    target_step = next((s for s in steps if int(s.get("step", -1)) == step_number), None)
+    if target_step is None:
         raise HTTPException(status_code=404, detail=f"Step {step_number} not found.")
+
+    loto_step_num = _find_loto_step_number(steps)
+    if payload.completed and loto_step_num is not None and step_number > loto_step_num:
+        loto_step = next((s for s in steps if int(s.get("step", -1)) == loto_step_num), None)
+        if loto_step is not None and not bool(loto_step.get("completed", False)):
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Step {loto_step_num} (LOTO / zero-energy verification) must be completed "
+                    f"before ticking Step {step_number}."
+                ),
+            )
+
+    target_step["completed"] = payload.completed
+    # Unticking an earlier step re-locks and clears all later steps
+    if not payload.completed:
+        for step in steps:
+            if int(step.get("step", -1)) > step_number:
+                step["completed"] = False
 
     plan_dict["steps"] = steps
     record.plan = plan_dict
+    if record.draft_wo_id:
+        linked_wo = db.get(WorkOrder, record.draft_wo_id)
+        if linked_wo is not None:
+            linked_wo.execution_steps = [*steps]
     db.commit()
     db.refresh(record)
     _SESSIONS[session_id] = _db_to_state(record)
 
     return {
         "session_id": session_id,
-        "step": updated_step,
+        "step": target_step,
         "plan": record.plan,
         "safety_note": "Dashboard checklist tick is a workflow aid and not proof of physical zero-energy verification.",
     }
@@ -478,4 +551,184 @@ def acknowledge_loto_prerequisite(
         "loto_acknowledged": record.loto_acknowledged,
         "loto_procedure_id": payload.loto_procedure_id.strip().upper(),
         "safety_note": "Workflow acknowledgement recorded; physical zero-energy verification must still be performed on the machine.",
+    }
+
+
+@router.get("/sources/{source_id}")
+def get_source_detail(source_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Return grounded title and relevant passage for a cited source ID (D6)."""
+    raw_id = source_id.strip()
+    norm = raw_id.upper()
+
+    # 1. Past maintenance incident (INC-8821)
+    if norm.startswith("INC-"):
+        num_str = norm.removeprefix("INC-")
+        if num_str.isdigit():
+            inc = db.scalar(
+                select(MaintenanceIncident).where(MaintenanceIncident.incident_number == int(num_str))
+            )
+            if inc is not None:
+                parts_list = ", ".join(inc.parts_used) if inc.parts_used else "None"
+                passage = (
+                    f"Symptoms: {inc.symptoms}\n"
+                    f"Root cause: {inc.root_cause}\n"
+                    f"Resolution: {inc.resolution}\n"
+                    f"Parts used: {parts_list} · LOTO: {inc.loto_procedure_id} · "
+                    f"Recovery time: {inc.recovery_time_min} min (Technician: {inc.technician})"
+                )
+                return {
+                    "source_id": raw_id,
+                    "kind": "Maintenance History",
+                    "title": f"Past Incident #{inc.incident_number} — {inc.machine_id} / Alarm {inc.alarm_code}",
+                    "passage": passage,
+                    "location": f"Occurred {inc.occurred_at.date().isoformat()}",
+                }
+
+    # 2. Inventory record (INV-SKF-7014)
+    if norm.startswith("INV-"):
+        part_num = norm.removeprefix("INV-")
+        part = db.get(InventoryPart, part_num)
+        if part is not None:
+            avail = max(0, part.quantity_in_stock - part.quantity_reserved)
+            passage = (
+                f"{part.name} ({part.part_number}): {avail} available "
+                f"({part.quantity_in_stock} in stock, {part.quantity_reserved} reserved) "
+                f"at {part.warehouse_location}. Unit cost: ${part.unit_cost_usd:,.2f}."
+            )
+            return {
+                "source_id": raw_id,
+                "kind": "Inventory",
+                "title": f"Inventory Record — {part.part_number} ({part.name})",
+                "passage": passage,
+                "location": part.warehouse_location,
+            }
+
+    # 3. Engineering-approved alternate (ENG-ALT-2025-14)
+    if norm.startswith("ENG-ALT-"):
+        alt = db.scalar(
+            select(ApprovedAlternate).where(ApprovedAlternate.approval_ref == norm)
+        )
+        if alt is not None:
+            alt_part = db.get(InventoryPart, alt.alternate_part_number)
+            stock_info = ""
+            if alt_part is not None:
+                avail = max(0, alt_part.quantity_in_stock - alt_part.quantity_reserved)
+                stock_info = f" Alternate stock: {avail} available at {alt_part.warehouse_location}."
+            passage = (
+                f"Primary part {alt.primary_part_number} -> Approved alternate {alt.alternate_part_number}. "
+                f"Notes: {alt.compatibility_notes}.{stock_info}"
+            )
+            return {
+                "source_id": raw_id,
+                "kind": "Approved Alternate",
+                "title": f"Engineering Approval {alt.approval_ref}",
+                "passage": passage,
+                "location": alt_part.warehouse_location if alt_part else "Engineering Registry",
+            }
+
+    # 4. Supplier record (SUP-...)
+    if norm.startswith("SUP-"):
+        sup = db.get(Supplier, norm)
+        if sup is not None:
+            passage = (
+                f"Supplier {sup.name} ({sup.id}) — Standard lead time: {sup.standard_lead_time_days}d, "
+                f"Expedited lead time: {sup.expedited_lead_time_hours}h. Contact: {sup.contact_email}."
+            )
+            return {
+                "source_id": raw_id,
+                "kind": "Supplier",
+                "title": f"Supplier Record — {sup.name}",
+                "passage": passage,
+                "location": sup.id,
+            }
+
+    # 5. Manuals / Safety SOPs (MAN-*, LOTO-*, SOP-*)
+    if norm.startswith(("MAN-", "LOTO-", "SOP-")):
+        retriever = get_retriever()
+        query_terms = raw_id.replace("-", " ")
+        if norm.startswith("LOTO-"):
+            query_terms = f"LOTO {norm.removeprefix('LOTO-')} zero energy verification"
+        elif norm.startswith("MAN-K402-E914"):
+            query_terms = "Alarm E-914 K-402 spindle overcurrent"
+        elif norm.startswith("SOP-BRG-7014"):
+            query_terms = "SOP-BRG-7014 SKF-7014 bearing replacement"
+
+        passages = retriever.search(query_terms, top_k=1)
+        if passages and passages[0].score > 0:
+            top = passages[0]
+            return {
+                "source_id": raw_id,
+                "kind": "Safety SOP" if norm.startswith("LOTO-") else ("SOP" if norm.startswith("SOP-") else "Manual"),
+                "title": f"{top.title} ({top.source_id}, p. {top.page})",
+                "passage": top.content,
+                "location": f"{top.source_id} · Page {top.page}",
+            }
+
+    raise HTTPException(status_code=404, detail=f"Source '{source_id}' not found in plant records or manuals.")
+
+
+@router.post("/incidents/{machine_id}/select-option")
+def select_recovery_option(
+    machine_id: str,
+    payload: SelectOptionRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Create a new DRAFT work order for an alternative compared recovery option (D19).
+
+    Strictly DRAFT-only: never approves the work order and never reserves inventory parts.
+    """
+    norm_machine = machine_id.strip().upper()
+    if db.get(Machine, norm_machine) is None:
+        raise HTTPException(status_code=404, detail=f"Machine '{machine_id}' not found.")
+
+    steps_to_store = payload.execution_steps or [
+        {"step": 1, "instruction": f"Zero-energy verification (LOTO #{payload.loto_procedure_id})", "completed": False},
+        {"step": 2, "instruction": f"Execute {payload.option_name}", "completed": False},
+    ]
+
+    try:
+        draft_result = draft_work_order(
+            machine_id=norm_machine,
+            alarm_code=payload.alarm_code,
+            title=f"{norm_machine} — {payload.option_name}",
+            recommended_option=payload.option_name,
+            estimated_recovery_min=payload.estimated_recovery_min,
+            loto_procedure_id=payload.loto_procedure_id,
+            parts_requested=payload.parts_requested,
+            execution_steps=steps_to_store,
+            sources=payload.sources,
+            assignee=payload.assignee,
+            session_id=payload.session_id,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    new_wo_id = draft_result["work_order_id"]
+
+    if payload.session_id:
+        session_record = db.get(IncidentSession, payload.session_id)
+        if session_record is not None:
+            session_record.draft_wo_id = new_wo_id
+            if session_record.plan:
+                updated_plan = dict(session_record.plan)
+                updated_plan["recommended_option"] = payload.option_name
+                updated_plan["estimated_recovery_min"] = payload.estimated_recovery_min
+                updated_plan["draft_work_order_id"] = new_wo_id
+                if isinstance(updated_plan.get("options_compared"), list):
+                    updated_plan["options_compared"] = [
+                        {
+                            **opt,
+                            "recommended": opt.get("name") == payload.option_name,
+                        }
+                        for opt in updated_plan["options_compared"]
+                    ]
+                session_record.plan = updated_plan
+            db.commit()
+
+    wo_summary = _serialize_work_order_summary(db, new_wo_id)
+    return {
+        "work_order_id": new_wo_id,
+        "status": "DRAFT",
+        "confirmation_token": draft_result.get("confirmation_token"),
+        "work_order": wo_summary,
     }

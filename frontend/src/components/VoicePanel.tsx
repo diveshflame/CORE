@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from 'react'
 import { QUICK_PROMPTS } from '../mockData'
 import type { ChatMessage, ToolCallRecord } from '../types'
+import { MarkdownMessage } from './MarkdownMessage'
 
 interface VoicePanelProps {
   messages: ChatMessage[]
@@ -8,7 +9,11 @@ interface VoicePanelProps {
   isSending: boolean
   elapsedMs: number | null
   errorMessage: string | null
-  onSendMessage: (message: string) => Promise<void>
+  onRetryLastMessage?: () => void
+  onSendMessage: (
+    message: string,
+    options?: { resetSession?: boolean; machineIdOverride?: string },
+  ) => Promise<void>
 }
 
 export function VoicePanel({
@@ -17,6 +22,7 @@ export function VoicePanel({
   isSending,
   elapsedMs,
   errorMessage,
+  onRetryLastMessage,
   onSendMessage,
 }: VoicePanelProps) {
   const [draft, setDraft] = useState('')
@@ -65,7 +71,12 @@ export function VoicePanel({
             type="button"
             className="chip-button"
             disabled={isSending}
-            onClick={() => void onSendMessage(item.prompt)}
+            onClick={() =>
+              void onSendMessage(item.prompt, {
+                resetSession: true,
+                machineIdOverride: item.machineId,
+              })
+            }
           >
             {item.label}
           </button>
@@ -82,7 +93,7 @@ export function VoicePanel({
               <span className="bubble-sender">{msg.sender}</span>
               <span className="bubble-role">{msg.role === 'user' ? 'Shop floor' : 'ADK Agent'}</span>
             </div>
-            <p className="bubble-text">{msg.text}</p>
+            <MarkdownMessage text={msg.text} />
           </article>
         ))}
 
@@ -124,7 +135,21 @@ export function VoicePanel({
         </div>
       )}
 
-      {errorMessage && <div className="error-banner">{errorMessage}</div>}
+      {errorMessage && (
+        <div className="error-banner" role="alert">
+          <span>{errorMessage}</span>
+          {onRetryLastMessage && (
+            <button
+              type="button"
+              className="btn-secondary btn-compact"
+              disabled={isSending}
+              onClick={onRetryLastMessage}
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      )}
 
       <form className="chat-form" onSubmit={(e) => void handleSubmit(e)}>
         <input

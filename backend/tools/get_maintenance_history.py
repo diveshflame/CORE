@@ -31,6 +31,13 @@ def get_maintenance_history(
         store = PostgresFactoryStore(session)
         machine = store.get_machine(norm_machine) if norm_machine else None
         alarm = store.get_alarm(norm_machine, norm_alarm) if (norm_machine and norm_alarm) else None
+        if alarm is None and norm_machine and not norm_alarm:
+            from sqlalchemy import select
+            from backend.db.models import Alarm
+
+            alarm = session.scalar(
+                select(Alarm).where(Alarm.machine_id == norm_machine, Alarm.is_active.is_(True))
+            )
         incidents = store.list_maintenance_history(machine_id=norm_machine, alarm_code=norm_alarm)[:max_items]
 
     incident_dicts: list[dict[str, Any]] = []

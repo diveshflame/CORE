@@ -56,6 +56,7 @@ class RecoveryPlan(BaseModel):
     options_compared: list[RecoveryOption] = Field(default_factory=list)
     steps: list[ExecutionStep] = Field(default_factory=list)
     sources: list[str] = Field(default_factory=list)
+    considered_sources: list[str] = Field(default_factory=list)
     source_details: list[SourceReference] = Field(default_factory=list)
     draft_work_order_id: str | None = None
     requires_human_approval: bool = True
