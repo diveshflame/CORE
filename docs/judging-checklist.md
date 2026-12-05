@@ -13,9 +13,9 @@ Last updated: 2026-12-06
 | [x] | Agent built with ADK on Gemini models | Verified — Google ADK `LlmAgent` (`backend/agents/agent.py`) on `gemini-3.5-flash-lite` |
 | [x] | Agent calls tools (manuals, history, inventory, alternates, work order draft) | Verified — 6 tools in `backend/tools/`, live tool-call trace visible in UI |
 | [x] | Grounded retrieval over manuals with source references | Verified (local) — `LocalManualRetriever` (hybrid `gemini-embedding-001` + lexical TF-IDF) with clickable source chips; hosted Agent Platform retrieval not implemented |
-| [x] | Voice conversation via Gemini Live API | Verified (code + unit/WS tests) — `/api/voice` WebSocket push-to-talk with typed fallback; human mic/browser demo clip pending |
-| [ ] | Agent running on Agent Platform / deployed on Cloud Run | **Pending human execution** — `Dockerfile` + `docs/DEPLOY.md` ready and verified locally on `PORT=8080`, not yet deployed to GCP |
-| [ ] | Agent surfaced in the Gemini Enterprise app / Agent Gallery | **Not implemented** — access-dependent / out of scope for M9 spike (see [docs/BLOCKED.md](file:///c:/MyProjects/CORE/docs/BLOCKED.md)) |
+| [x] | Voice conversation via Gemini Live API | Verified on deployed private Cloud Run WebSocket (push-to-talk with spoken summary via `gcloud run services proxy`) and unit/WS tests; spoken commit disabled by design |
+| [x] | Agent deployed on Cloud Run | Verified — private Cloud Run (`core-app`, `asia-south1`, min/max 1, timeout 3600) + Cloud SQL PostgreSQL 16 (`core-pg`) + Secret Manager + `core-seed` Job, built with Cloud Build and verified via `gcloud run services proxy`. Hosted Agent Platform retrieval not implemented (local retriever used) |
+| [ ] | Agent surfaced in the Gemini Enterprise app / Agent Gallery | **Not implemented / not demonstrated** (see [docs/BLOCKED.md](file:///c:/MyProjects/CORE/docs/BLOCKED.md)) |
 
 ---
 
@@ -23,12 +23,12 @@ Last updated: 2026-12-06
 
 | Done | Item | Status / Shown in demo as |
 |---|---|---|
-| [x] | K-402 / E-914 scenario works end to end with no errors | Verified — live Chrome + PostgreSQL + ADK E2E walkthrough and `55 passed` full `pytest` suite |
+| [x] | K-402 / E-914 scenario works end to end with no errors | Verified locally (`55 passed` full `pytest`) and on private Cloud Run via `gcloud run services proxy` (`/health` DB ok, K-402 endpoint, SPA, typed DRAFT `WO-9042`, voice PTT summary, UI approval `3->2` & `12->11`, duplicate approval `409`) |
 | [x] | Dashboard matches the wireframe (header, voice, plan, sources, steps, approval) | Verified — all 8 panels implemented in `frontend/src/`; `typecheck`, `lint`, `build` clean |
-| [x] | Approval step works: nothing is created/reserved until a human approves | Verified — DRAFT-only agent, UI-only `POST /api/work-orders/{id}/approve`, atomic reservation, duplicate `409` protection (D15 auth limitation disclosed) |
+| [x] | Approval step works: nothing is created/reserved until a human approves | Verified locally and on Cloud Run — DRAFT-only agent, UI-only `POST /api/work-orders/{id}/approve`, atomic reservation (`3->2`, `12->11`), duplicate `409` protection (D15 auth limitation disclosed; spoken commit disabled by design) |
 | [x] | Typed-input fallback if voice fails | Verified — typed chat and quick scenario presets always available |
-| [x] | Eval run passes on the test scenarios | Verified — `8/10` passed (`>= 8/10` target), median recommendation time `10.70s` (`python -m evals.run`, unmodified) |
-| [ ] | Public or hosted demo link works | **Pending human execution** — deploy via [docs/DEPLOY.md](file:///c:/MyProjects/CORE/docs/DEPLOY.md) if required (note D15 warning before enabling public access) |
+| [x] | Eval run passes on the test scenarios | Verified **locally** — `8/10` passed (`>= 8/10` target), median recommendation time `10.70s` (`S04` fails because D13 intentionally changed behaviour to self-check active alarm; `S05` fails strict `?` punctuation check despite asking with 0 tools). Evals not run against deployed service |
+| [ ] | Public or hosted demo link works | **Not done (private only)** — deployed privately on Cloud Run (`--no-allow-unauthenticated`, accessed via `gcloud run services proxy`); no public unauthenticated URL |
 | [x] | README lets someone run it in under 10 minutes | Verified — [README.md](file:///c:/MyProjects/CORE/README.md) quickstart steps tested locally |
 
 ---
@@ -81,5 +81,5 @@ Last updated: 2026-12-06
 - [x] Repo clean with no secrets committed (verified via full tracked + git history scan)
 - [x] `.env.example` contains placeholders only
 - [x] `docs/PROGRESS.md`, `docs/BLOCKED.md`, and `docs/judging-checklist.md` updated
-- [ ] Hosted prototype link (optional / pending `docs/DEPLOY.md` execution)
+- [ ] Public hosted link (not done — Cloud Run service is private behind `gcloud run services proxy`)
 - [ ] Portal form / one-pager submitted with buffer time before deadline

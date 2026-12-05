@@ -22,13 +22,16 @@ This file tracks unresolved blockers, open safety/security gaps, and human-owned
 
 ---
 
-## M9 — Cloud Run Deployment & Gemini Enterprise / Agent Platform Surfacing — 2026-12-06
-- **What failed / gap:**
-  1. **Cloud Run deployment pending human execution:** `Dockerfile`, `.dockerignore`, `backend/db/reset.py`, and `docs/DEPLOY.md` are prepared and locally verified against the container entrypoint (`uvicorn` on `PORT=8080` serving API + built SPA + DB health check). Live GCP provisioning (`gcloud` commands in `docs/DEPLOY.md`) has not been run yet because cloud-creating commands are human-run only (and `docker`/`gcloud` are not installed on this local machine).
-  2. **Hosted Agent Platform retrieval & Gemini Enterprise App / Agent Gallery:** Not implemented (explicitly out of scope for the M9 spike and dependent on GCP Enterprise / Agent Gallery account access). `search_manuals` currently runs on `LocalManualRetriever` (hybrid Gemini `gemini-embedding-001` + lexical TF-IDF over `data/manuals/`).
-- **Tried:** Verified official Cloud Run, Cloud SQL Unix socket, and Secret Manager docs; built multi-stage container config and private-by-default PowerShell deployment runbook; verified container entrypoint locally on `PORT=8080`.
-- **Needed from human:** Run the ordered commands in `docs/DEPLOY.md` from a machine with `gcloud` authenticated to the GCP project, or present the verified local prototype honestly.
-- **Safe fallback:** Local FastAPI + PostgreSQL + Vite + ADK + Gemini Live prototype runs end-to-end with zero errors and is fully demoable locally.
+## M9 — Hosted Agent Platform Retrieval, Public URL & Gemini Enterprise Surfacing — 2026-12-06
+- **What is done (human-executed & verified):** Private Cloud Run service (`core-app`, `asia-south1`, `--min-instances=1 --max-instances=1`, `--timeout=3600`) + Cloud SQL PostgreSQL 16 (`core-pg`) + Secret Manager, built with Cloud Build and seeded via the `core-seed` Job. Verified end-to-end through `gcloud run services proxy`: `/health` (`database: ok`), K-402 machine endpoint, SPA served, typed K-402 flow producing `DRAFT WO-9042`, voice push-to-talk with a spoken summary over the deployed WebSocket, UI approval with reservations `3->2` and `12->11`, and duplicate approval returning `409`.
+- **What is not done / not demonstrated:**
+  1. **Public unauthenticated URL:** Intentionally kept private behind `gcloud run services proxy` (no `--allow-unauthenticated`, given D15).
+  2. **Hosted Agent Platform retrieval:** Not implemented; `search_manuals` runs on `LocalManualRetriever` (hybrid Gemini `gemini-embedding-001` + lexical TF-IDF over `data/manuals/`).
+  3. **Gemini Enterprise app / Agent Gallery surfacing:** Not implemented (access-dependent / out of scope for M9).
+  4. **Evals against deployed service:** The 10-scenario eval suite (`python -m evals.run`) was run locally, not against the deployed Cloud Run service.
+  5. **Spoken commit:** Disabled by design (`ENABLE_VOICE_COMMIT=false`; UI-only approval).
+- **Needed from human:** None required for the private Cloud Run demo; only needed if judges require a public URL (accepting D15 risk) or hosted Agent Platform / Gemini Enterprise Gallery surfacing.
+- **Safe fallback:** Present the verified private Cloud Run deployment (via `gcloud run services proxy`) or local prototype honestly, disclosing all items above.
 
 ---
 

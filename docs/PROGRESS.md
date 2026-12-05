@@ -122,31 +122,31 @@
 - Result: Pass — `2 passed` (`test_d21_d22.py`), `9 passed` (`test_m8_voice.py`).
 - Remaining: Real-device browser/microphone demo recording by human reviewer in M10.
 
-## M9 Spike — Cloud Run Deployment Prep — 2026-12-06
-- Status: partial (containerization, config, and deployment runbook complete and verified locally; live GCP provisioning pending human execution)
+## M9 Spike — Cloud Run Deployment — 2026-12-06
+- Status: partial (private Cloud Run + Cloud SQL + Secret Manager deployed and verified end-to-end by human; hosted Agent Platform retrieval, public URL, Gemini Enterprise app / Agent Gallery, deployed evals, and spoken commit not done)
 - Done:
   - Confirmed current official Google Cloud docs for Cloud Run (`PORT` runtime contract, native WebSockets with HTTP/1.1 only, max 3600s timeout), Cloud SQL PostgreSQL Unix socket (`--add-cloudsql-instances`), and Secret Manager (`--set-secrets`, `roles/secretmanager.secretAccessor`).
   - Added multi-stage `Dockerfile` (Node 22 Vite build -> Python 3.11 FastAPI serving `/api/*`, `/api/voice`, `/health`, and built SPA `frontend/dist`), `.dockerignore`, `PORT`/`ALLOWED_ORIGINS`/`STATIC_DIR` config in `backend/app/config.py`, DB-checking `/health` & `/api/health` and static SPA serving in `backend/app/main.py`, and guarded destructive reset script `backend/db/reset.py` (`--yes`).
   - Authored `docs/DEPLOY.md` with exact PowerShell/`gcloud` commands for private-by-default Cloud Run (`--min-instances=1 --max-instances=1 --timeout=3600 --no-allow-unauthenticated`), Cloud SQL (`core-pg`), Secret Manager, `core-seed` & destructive `core-reset` Cloud Run Jobs, `gcloud run services proxy` verification, optional `--allow-unauthenticated` with D15 warning, `[BILLABLE]`/`[SLOW]` markers, and teardown commands.
   - Extracted `buildVoiceWsUrl` in `frontend/src/voiceClient.ts` (confirmed `wss://` with `window.location.host` over `https:`, never `localhost`) and added `frontend/tests/voiceClient.test.mjs`.
   - Fixed pre-existing test-order teardown bug in `tests/test_phase3_agent.py` (line 23) so `WO-9042` is cleaned up before `tests/test_seed.py` runs.
+  - **Human cloud deployment & verification:** Built container with Cloud Build, deployed private Cloud Run service (`core-app`, `asia-south1`, min/max instances `1`, timeout `3600`) connected to Cloud SQL PostgreSQL 16 (`core-pg`) with Secret Manager credentials, and seeded via the `core-seed` Cloud Run Job.
 - Command run:
-  - Local container entrypoint equivalent (`PORT=8080`, `uvicorn backend.app.main:app --host 0.0.0.0 --port 8080 --proxy-headers --forwarded-allow-ips='*'`) + HTTP probes (`/health`, `/api/health`, `/api/machines/K-402`, `/`, `/api/does-not-exist`)
-  - `node --test frontend\tests\voiceClient.test.mjs`
-  - `cd frontend && npm run typecheck && npm run lint && npm run build`
-  - `.\backend\.venv\Scripts\python.exe -m backend.db.reset --yes` + `.\backend\.venv\Scripts\python.exe -m pytest`
-- Result: Pass — container entrypoint served `200 OK` on `/health`, `/api/health` (`database: ok`), `/api/machines/K-402`, `/` (`HasRootDiv=True`), and `404` on `/api/does-not-exist`; `node --test` `2/2 pass`; frontend `typecheck`/`lint`/`build` `0 errors, 0 warnings`; `pytest` `55 passed in 79.83s`.
-- Notes/assumptions: `docker` and `gcloud` CLI are not installed on this local machine, and cloud-creating commands are human-run only; Gemini Enterprise app / Agent Gallery surfacing was not attempted.
-- Remaining: Human execution of `docs/DEPLOY.md` if deploying to GCP.
+  - Local checks: container entrypoint (`PORT=8080`), `node --test frontend\tests\voiceClient.test.mjs`, `cd frontend && npm run typecheck && npm run lint && npm run build`, `.\backend\.venv\Scripts\python.exe -m backend.db.reset --yes`, `.\backend\.venv\Scripts\python.exe -m pytest`
+  - Human cloud verification: `docs/DEPLOY.md` steps + `gcloud run services proxy` against `core-app` (`asia-south1`)
+- Result: Pass —
+  - Local checks: container entrypoint `200 OK` on `/health`, `/api/health`, `/api/machines/K-402`, `/` (`404` on `/api/does-not-exist`); `node --test` `2/2 pass`; frontend `typecheck`/`lint`/`build` `0 errors, 0 warnings`; `pytest` `55 passed in 79.83s`.
+  - Deployed Cloud Run verification (via `gcloud run services proxy`): `/health` with `database: ok`, K-402 machine endpoint, SPA served, typed K-402 flow producing `DRAFT WO-9042`, voice push-to-talk with a spoken summary over the deployed WebSocket, UI approval with reservations `3->2` and `12->11`, and duplicate approval returning `409`.
+- Remaining / not done: Public unauthenticated URL, hosted Agent Platform retrieval (local retriever used), Gemini Enterprise app / Agent Gallery surfacing, evals run against the deployed service (evals ran locally), and spoken commit (disabled by design).
 
 ## M10 Prep — Submission Docs, Secret Scan & Eval Verification — 2026-12-06
 - Status: partial (all automated/documentation deliverables complete; demo video and portal upload pending human action)
 - Done:
   - Updated `README.md` with <10-minute quickstart, eval table + latency metric definition, and explicit Disclosures section.
   - Verified `.env.example` has placeholders only and ran full repo + git history secret scan (`git ls-files`, `git log --all --name-only`, `git grep`, `git log --all --no-textconv -G ...`): **0 secrets, API keys, or service-account JSON files found**.
-  - Created `docs/BLOCKED.md` documenting D5, D15, M9 deployment/Enterprise status, and M10 human-owned items.
+  - Created `docs/BLOCKED.md` documenting D5, D15, M9 non-implemented items, and M10 human-owned items.
   - Updated `docs/judging-checklist.md` with honest statuses aligned to `docs/BUILD_PLAN.md`.
-  - Ran `evals.run` unmodified against `evals/scenarios.json`.
+  - Ran `evals.run` locally and unmodified against `evals/scenarios.json`.
 - Command run: `.\backend\.venv\Scripts\python.exe -m evals.run`
-- Result: Pass — `8/10` passed (target `>= 8/10`), median recommendation time `10.70s`, median overall turn time `8.28s` (`S04_missing_alarm_code` failed due to intentional D13 active-alarm self-check; `S05_missing_machine_id` stopped in `0.89s` with 0 tools but phrased imperatively without `?`).
+- Result: Pass — `8/10` passed locally (target `>= 8/10`), median recommendation time `10.70s`, median overall turn time `8.28s`. `S04_missing_alarm_code` fails because the D13 fix intentionally changed behaviour (the agent now checks the machine's active alarm itself); `S05_missing_machine_id` fails on a strict punctuation check (`?`) although the agent correctly asked and called no tools.
 - Remaining: Human demo video recording/upload, UGC organizer clarification, and final portal submission.
