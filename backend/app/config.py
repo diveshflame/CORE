@@ -10,6 +10,8 @@ class Settings(BaseSettings):
     google_cloud_location: str = "us-central1"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_live_model: str = "gemini-3.8-live"
+    enable_voice_commit: bool = False
     gemini_embedding_model: str = "gemini-embedding-001"
     retriever_backend: str = "local"
     database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/core"

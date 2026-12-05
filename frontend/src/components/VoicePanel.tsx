@@ -1,6 +1,7 @@
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useEffect, useState } from 'react'
 import { QUICK_PROMPTS } from '../mockData'
 import type { ChatMessage, ToolCallRecord } from '../types'
+import type { VoiceStatus } from '../voiceClient'
 import { MarkdownMessage } from './MarkdownMessage'
 
 interface VoicePanelProps {
@@ -9,6 +10,14 @@ interface VoicePanelProps {
   isSending: boolean
   elapsedMs: number | null
   errorMessage: string | null
+  voiceStatus: VoiceStatus
+  liveTranscript: string | null
+  readbackWarning: string | null
+  voiceError: string | null
+  onVoiceStart: () => void
+  onVoiceStop: () => void
+  onVoiceInterrupt: () => void
+  onDismissVoiceError: () => void
   onRetryLastMessage?: () => void
   onSendMessage: (
     message: string,
@@ -22,12 +31,53 @@ export function VoicePanel({
   isSending,
   elapsedMs,
   errorMessage,
+  voiceStatus,
+  liveTranscript,
+  readbackWarning,
+  voiceError,
+  onVoiceStart,
+  onVoiceStop,
+  onVoiceInterrupt,
+  onDismissVoiceError,
   onRetryLastMessage,
   onSendMessage,
 }: VoicePanelProps) {
   const [draft, setDraft] = useState('')
   const [showTools, setShowTools] = useState(true)
-  const [micHint, setMicHint] = useState(false)
+
+  // Hold Space for push-to-talk when focus is not inside a text input/control
+  useEffect(() => {
+    function isTypingTarget(target: EventTarget | null): boolean {
+      if (!(target instanceof HTMLElement)) {
+        return false
+      }
+      const tag = target.tagName
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable
+    }
+
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.code !== 'Space' || e.repeat || isTypingTarget(e.target)) {
+        return
+      }
+      e.preventDefault()
+      onVoiceStart()
+    }
+
+    function handleKeyUp(e: KeyboardEvent) {
+      if (e.code !== 'Space' || isTypingTarget(e.target)) {
+        return
+      }
+      e.preventDefault()
+      onVoiceStop()
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    window.addEventListener('keyup', handleKeyUp)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('keyup', handleKeyUp)
+    }
+  }, [onVoiceStart, onVoiceStop])
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
@@ -39,28 +89,80 @@ export function VoicePanel({
     await onSendMessage(trimmed)
   }
 
+  const micLabel =
+    voiceStatus === 'listening'
+      ? 'Listening — tap to send'
+      : voiceStatus === 'connecting'
+        ? 'Connecting voice...'
+        : voiceStatus === 'processing'
+          ? 'Processing speech...'
+          : voiceStatus === 'speaking'
+            ? 'Speaking — tap to interrupt'
+            : 'Tap to talk (or Hold Space)'
+
+  function handleMicButtonClick() {
+    if (voiceStatus === 'listening') {
+      onVoiceStop()
+    } else if (voiceStatus === 'speaking') {
+      onVoiceInterrupt()
+    } else if (voiceStatus === 'idle') {
+      onVoiceStart()
+    }
+  }
+
   return (
     <section className="panel voice-panel" aria-label="Voice and incident conversation">
       <div className="panel-header">
         <div>
           <h2 className="panel-title">Voice Conversation</h2>
-          <p className="panel-caption">Hands-free incident reporting · typed fallback active</p>
+          <p className="panel-caption">Tap to talk or Hold Space · typed fallback always active</p>
         </div>
-        <button
-          type="button"
-          className="mic-button"
-          onClick={() => setMicHint((prev) => !prev)}
-          title="Live audio arrives in M8 (Gemini Live API)"
-        >
-          <span className="mic-dot" aria-hidden="true" />
-          Hold Space or tap to talk
-        </button>
+        <div className="voice-controls">
+          {voiceStatus === 'speaking' && (
+            <button
+              type="button"
+              className="btn-secondary btn-compact"
+              onClick={onVoiceInterrupt}
+            >
+              Stop audio
+            </button>
+          )}
+          <button
+            type="button"
+            className={`mic-button ${voiceStatus === 'listening' ? 'mic-button-active' : ''}`}
+            disabled={voiceStatus === 'connecting' || voiceStatus === 'processing'}
+            onClick={handleMicButtonClick}
+            title="Click to start/stop recording, or hold Space hands-free (16 kHz PCM)"
+          >
+            <span className="mic-dot" aria-hidden="true" />
+            {micLabel}
+          </button>
+        </div>
       </div>
 
-      {micHint && (
-        <div className="inline-notice">
-          Gemini Live API microphone streaming is scheduled for M8. Use typed input or a quick
-          scenario below to run the live ADK agent right now.
+      {liveTranscript && (
+        <div className="voice-live-transcript" aria-live="polite">
+          <span className="voice-live-tag">LIVE TRANSCRIPT</span>
+          <span>{liveTranscript}</span>
+        </div>
+      )}
+
+      {readbackWarning && (
+        <div className="voice-warn-banner" role="alert">
+          {readbackWarning}
+        </div>
+      )}
+
+      {voiceError && (
+        <div className="error-banner" role="alert">
+          <span>{voiceError}</span>
+          <button
+            type="button"
+            className="btn-secondary btn-compact"
+            onClick={onDismissVoiceError}
+          >
+            Dismiss
+          </button>
         </div>
       )}
 

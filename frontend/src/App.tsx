@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   approveWorkOrder,
   BACKEND_UNREACHABLE_MESSAGE,
@@ -33,6 +33,7 @@ import type {
   ToolCallRecord,
   WorkOrderInfo,
 } from './types'
+import { VoicePttClient, type VoiceStatus } from './voiceClient'
 
 function computeElapsedSeconds(
   startedAtIso: string | null,
@@ -79,6 +80,89 @@ function App() {
   } | null>(null)
   const [isApproving, setIsApproving] = useState(false)
   const [approvalFeedback, setApprovalFeedback] = useState<string | null>(null)
+
+  // M8 push-to-talk voice state (approval is UI-only; voice confirmation state disabled)
+  const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>('idle')
+  const [liveTranscript, setLiveTranscript] = useState<string | null>(null)
+  const [readbackWarning, setReadbackWarning] = useState<string | null>(null)
+  const [voiceError, setVoiceError] = useState<string | null>(null)
+  const voiceClientRef = useRef<VoicePttClient | null>(null)
+
+  useEffect(() => {
+    const client = new VoicePttClient({
+      onStatusChange: (st) => setVoiceStatus(st),
+      onSessionReady: (sid) => setSessionId((prev) => prev ?? sid),
+      onTranscript: (text, isFinal) => {
+        setLiveTranscript(isFinal ? text : `${text}...`)
+      },
+      onIncidentUpdate: (response) => {
+        setBackendConnected(true)
+        setUsingMockData(false)
+        setVoiceError(null)
+        setReadbackWarning(null)
+        setLiveTranscript(null)
+        setSessionId(response.session_id)
+        if (response.started_at) {
+          setIncidentStartedAt(response.started_at)
+        }
+        setMessages(response.messages)
+        setToolCalls(response.tool_calls)
+        setElapsedMs(response.elapsed_ms)
+        if (response.sources.length > 0) {
+          setSources(response.sources)
+        }
+        if (response.machine) {
+          setMachine(response.machine)
+        }
+        if (response.alarm) {
+          setAlarm(response.alarm)
+        }
+        if (response.plan) {
+          setPlan(response.plan)
+        }
+        if (response.draft_work_order) {
+          setWorkOrder(response.draft_work_order)
+          setIsLiveDraft(true)
+        }
+      },
+      onVoiceConfirmation: () => {
+        // Disabled by design: work order approval is UI-only
+      },
+      onReadbackMismatch: (warning) => {
+        setReadbackWarning(warning)
+      },
+      onError: (message) => {
+        setVoiceError(message)
+      },
+    })
+    voiceClientRef.current = client
+    return () => {
+      client.disconnect()
+      voiceClientRef.current = null
+    }
+  }, [])
+
+  const handleVoiceStart = useCallback(() => {
+    setVoiceError(null)
+    setReadbackWarning(null)
+    const activeSid = sessionId ?? `inc-${Math.random().toString(16).slice(2, 10)}`
+    if (!sessionId) {
+      setSessionId(activeSid)
+    }
+    void voiceClientRef.current?.startPushToTalk(
+      activeSid,
+      machine.id,
+      'M. Vasquez (Lead technician)',
+    )
+  }, [sessionId, machine.id])
+
+  const handleVoiceStop = useCallback(() => {
+    voiceClientRef.current?.stopPushToTalk()
+  }, [])
+
+  const handleVoiceInterrupt = useCallback(() => {
+    voiceClientRef.current?.interrupt()
+  }, [])
 
   // D4: Derive downtime clock from actual incident start timestamp in data (freezes on APPROVED)
   useEffect(() => {
@@ -447,6 +531,14 @@ function App() {
             isSending={isSending}
             elapsedMs={elapsedMs}
             errorMessage={chatError}
+            voiceStatus={voiceStatus}
+            liveTranscript={liveTranscript}
+            readbackWarning={readbackWarning}
+            voiceError={voiceError}
+            onVoiceStart={handleVoiceStart}
+            onVoiceStop={handleVoiceStop}
+            onVoiceInterrupt={handleVoiceInterrupt}
+            onDismissVoiceError={() => setVoiceError(null)}
             onRetryLastMessage={handleRetryLastMessage}
             onSendMessage={handleSendMessage}
           />

@@ -1055,6 +1055,56 @@ body {
   gap: 8px;
 }
 
+.voice-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mic-button-active {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.voice-live-transcript {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  background: rgba(56, 189, 248, 0.08);
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.voice-live-tag {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+}
+
+.voice-confirm-banner {
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(74, 222, 128, 0.45);
+  background: rgba(74, 222, 128, 0.1);
+  color: var(--ok);
+  font-size: 13px;
+}
+
+.voice-warn-banner {
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  background: rgba(251, 191, 36, 0.1);
+  color: var(--warn);
+  font-size: 13px;
+  font-weight: 600;
+}
+
 /* Panel 8: Sticky Approval Bar */
 .approval-bar {
   display: flex;

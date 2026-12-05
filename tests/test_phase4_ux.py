@@ -41,6 +41,8 @@ def test_d6_source_detail_endpoint_returns_real_passages() -> None:
 
 def test_d19_select_option_creates_draft_work_order_without_reserving_parts() -> None:
     created_wo_id: str | None = None
+    with SessionLocal() as db:
+        wo9042_existed_before = db.get(WorkOrder, "WO-9042") is not None
     try:
         with TestClient(app) as client:
             resp = client.post(
@@ -75,7 +77,7 @@ def test_d19_select_option_creates_draft_work_order_without_reserving_parts() ->
             ).all()
             assert reservations == []
     finally:
-        if created_wo_id and created_wo_id != "WO-9042":
+        if created_wo_id and (created_wo_id != "WO-9042" or not wo9042_existed_before):
             with SessionLocal() as db:
                 db.query(ConfirmationToken).filter(ConfirmationToken.draft_wo_id == created_wo_id).delete()
                 db.query(AuditEvent).filter(AuditEvent.work_order_id == created_wo_id).delete()
