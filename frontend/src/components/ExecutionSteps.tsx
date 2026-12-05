@@ -5,6 +5,7 @@ interface ExecutionStepsProps {
   lotoProcedureId: string
   matchedIncidentNumber?: number | null
   isApproved: boolean
+  embedded?: boolean
   onToggleStep: (stepNumber: number, completed: boolean) => void
 }
 
@@ -19,6 +20,7 @@ export function ExecutionSteps({
   lotoProcedureId,
   matchedIncidentNumber,
   isApproved,
+  embedded = false,
   onToggleStep,
 }: ExecutionStepsProps) {
   const completedCount = steps.filter((s) => s.completed).length
@@ -28,10 +30,10 @@ export function ExecutionSteps({
   const nextStepNumber = steps.find((s) => !s.completed)?.step ?? null
 
   return (
-    <section className="panel" aria-label="Execution steps">
+    <section className={embedded ? 'panel-embedded' : 'panel'} aria-label="Execution steps">
       <div className="panel-header">
         <div>
-          <h2 className="panel-title">Execution Steps</h2>
+          <h2 className="panel-title">Execution steps</h2>
           <p className="panel-caption">
             Guided recovery checklist · Mandatory prerequisite: LOTO #{lotoProcedureId}
           </p>
@@ -47,8 +49,8 @@ export function ExecutionSteps({
 
       {!isApproved && (
         <div className="steps-readonly-banner">
-          Read-only until work order is APPROVED. Approve &amp; reserve parts first before ticking
-          execution steps.
+          Read-only until work order is APPROVED. Approve work order and reserve parts first before
+          ticking execution steps.
         </div>
       )}
 

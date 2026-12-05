@@ -10,11 +10,14 @@ import {
   toggleExecutionStep,
   toggleWorkOrderStep,
 } from './api'
+import {
+  createAutoEndOfTurnState,
+  DIDNT_CATCH_MESSAGE,
+  stepAutoEndOfTurn,
+} from './autoEndOfTurn'
 import { ApprovalBar } from './components/ApprovalBar'
-import { ExecutionSteps } from './components/ExecutionSteps'
-import { FaultEvidence } from './components/FaultEvidence'
+import { CaseFile } from './components/CaseFile'
 import { IncidentHeader } from './components/IncidentHeader'
-import { RecommendedPlan } from './components/RecommendedPlan'
 import { VoicePanel } from './components/VoicePanel'
 import {
   shouldShowApprovalGate,
@@ -23,7 +26,6 @@ import {
 import {
   INITIAL_ALARM,
   INITIAL_MACHINE,
-  QUICK_PROMPTS,
 } from './mockData'
 import type {
   AlarmInfo,
@@ -84,17 +86,76 @@ function App() {
 
   // M8 push-to-talk voice state (approval is UI-only; voice confirmation state disabled)
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>('idle')
+  const voiceStatusRef = useRef<VoiceStatus>('idle')
+  // Read-only audio levels for the orb + client-side auto end-of-turn (no re-render per audio frame)
+  const inputLevelRef = useRef(0)
+  const outputLevelRef = useRef(0)
+  const holdModeRef = useRef(false)
+  const autoEndStateRef = useRef(createAutoEndOfTurnState())
+  const lastLevelTsRef = useRef<number | null>(null)
   const [liveTranscript, setLiveTranscript] = useState<string | null>(null)
+  const [spokenCaption, setSpokenCaption] = useState<string | null>(null)
+  const [refusalCaption, setRefusalCaption] = useState<string | null>(null)
   const [readbackWarning, setReadbackWarning] = useState<string | null>(null)
   const [voiceError, setVoiceError] = useState<string | null>(null)
   const voiceClientRef = useRef<VoicePttClient | null>(null)
 
   useEffect(() => {
     const client = new VoicePttClient({
-      onStatusChange: (st) => setVoiceStatus(st),
+      onStatusChange: (st) => {
+        const prev = voiceStatusRef.current
+        voiceStatusRef.current = st
+        setVoiceStatus(st)
+        if (st === 'listening' && prev !== 'listening') {
+          autoEndStateRef.current = createAutoEndOfTurnState()
+          lastLevelTsRef.current = performance.now()
+        } else if (st !== 'listening') {
+          lastLevelTsRef.current = null
+        }
+        if (st === 'idle') {
+          setSpokenCaption(null)
+        }
+      },
       onSessionReady: (sid) => setSessionId((prev) => prev ?? sid),
       onTranscript: (text, isFinal) => {
-        setLiveTranscript(isFinal ? text : `${text}...`)
+        setLiveTranscript(isFinal ? text : `${text}…`)
+        // If Gemini Live already transcribed real words, never discard the turn as silence
+        if (text.trim().length > 0 && voiceStatusRef.current === 'listening') {
+          autoEndStateRef.current = {
+            ...autoEndStateRef.current,
+            speechStarted: true,
+            speechMs: Math.max(autoEndStateRef.current.speechMs, 500),
+          }
+        }
+      },
+      onOutputTranscript: (text) => {
+        setSpokenCaption((prev) => (prev ? `${prev} ${text}`.trim() : text.trim()))
+      },
+      onInputLevel: (lvl) => {
+        inputLevelRef.current = lvl
+        if (voiceStatusRef.current !== 'listening') {
+          return
+        }
+        const now = performance.now()
+        const dtMs = lastLevelTsRef.current === null ? 85 : Math.min(250, now - lastLevelTsRef.current)
+        lastLevelTsRef.current = now
+        const res = stepAutoEndOfTurn(autoEndStateRef.current, {
+          level: lvl,
+          dtMs,
+          holdMode: holdModeRef.current,
+        })
+        autoEndStateRef.current = res.state
+        if (res.action === 'auto_send') {
+          voiceStatusRef.current = 'processing'
+          voiceClientRef.current?.stopPushToTalk()
+        } else if (res.action === 'cancel_no_speech' || res.action === 'cancel_too_short') {
+          voiceStatusRef.current = 'idle'
+          voiceClientRef.current?.cancelPushToTalk()
+          setVoiceError(DIDNT_CATCH_MESSAGE)
+        }
+      },
+      onOutputLevel: (lvl) => {
+        outputLevelRef.current = lvl
       },
       onIncidentUpdate: (response) => {
         setBackendConnected(true)
@@ -102,6 +163,8 @@ function App() {
         setVoiceError(null)
         setReadbackWarning(null)
         setLiveTranscript(null)
+        setSpokenCaption(null)
+        setRefusalCaption(response.refused_unsafe_action ? response.reply : null)
         setSessionId(response.session_id)
         if (response.started_at) {
           setIncidentStartedAt(response.started_at)
@@ -146,6 +209,9 @@ function App() {
   const handleVoiceStart = useCallback(() => {
     setVoiceError(null)
     setReadbackWarning(null)
+    setRefusalCaption(null)
+    autoEndStateRef.current = createAutoEndOfTurnState()
+    lastLevelTsRef.current = performance.now()
     const activeSid = sessionId ?? `inc-${Math.random().toString(16).slice(2, 10)}`
     if (!sessionId) {
       setSessionId(activeSid)
@@ -158,11 +224,31 @@ function App() {
   }, [sessionId, machine.id])
 
   const handleVoiceStop = useCallback(() => {
+    holdModeRef.current = false
     voiceClientRef.current?.stopPushToTalk()
   }, [])
 
   const handleVoiceInterrupt = useCallback(() => {
+    holdModeRef.current = false
     voiceClientRef.current?.interrupt()
+  }, [])
+
+  const handleVoiceHoldChange = useCallback((held: boolean) => {
+    holdModeRef.current = held
+  }, [])
+
+  const handleVoiceDisconnect = useCallback(() => {
+    holdModeRef.current = false
+    voiceStatusRef.current = 'idle'
+    voiceClientRef.current?.disconnect()
+    setVoiceStatus('idle')
+  }, [])
+
+  const getInputLevel = useCallback(() => inputLevelRef.current, [])
+  const getOutputLevel = useCallback(() => {
+    // Prefer the analyser tap on the actual playback output; fall back to per-chunk RMS.
+    const analysed = voiceClientRef.current?.readPlaybackLevel() ?? 0
+    return analysed > 0 ? analysed : outputLevelRef.current
   }, [])
 
   // D4: Derive downtime clock from actual incident start timestamp in data (freezes on APPROVED)
@@ -500,8 +586,8 @@ function App() {
         </div>
       )}
 
-      <main className="dashboard-grid">
-        <div className="col-left">
+      <main className="dashboard-grid cockpit-grid">
+        <div className="col-center">
           <VoicePanel
             messages={messages}
             toolCalls={toolCalls}
@@ -509,107 +595,41 @@ function App() {
             elapsedMs={elapsedMs}
             errorMessage={chatError}
             voiceStatus={voiceStatus}
+            getInputLevel={getInputLevel}
+            getOutputLevel={getOutputLevel}
             liveTranscript={liveTranscript}
+            spokenCaption={spokenCaption}
+            refusalCaption={refusalCaption}
             readbackWarning={readbackWarning}
             voiceError={voiceError}
             onVoiceStart={handleVoiceStart}
             onVoiceStop={handleVoiceStop}
             onVoiceInterrupt={handleVoiceInterrupt}
+            onVoiceHoldChange={handleVoiceHoldChange}
+            onVoiceDisconnect={handleVoiceDisconnect}
             onDismissVoiceError={() => setVoiceError(null)}
+            onClearRefusalCaption={() => setRefusalCaption(null)}
             onRetryLastMessage={handleRetryLastMessage}
             onSendMessage={handleSendMessage}
           />
-          <FaultEvidence alarm={alarm} />
         </div>
 
         <div className="col-right">
-          {shouldShowRecoveryWorkspace({ plan, workOrder, isLiveDraft }) && plan ? (
-            <>
-              <RecommendedPlan
-                plan={plan}
-                sources={sources}
-                downtimeCostPerMin={machine.downtime_cost_per_min}
-                isSelectingOption={isSelectingOption}
-                onSelectOption={handleSelectOption}
-              />
-              <ExecutionSteps
-                steps={plan.steps}
-                lotoProcedureId={plan.loto_procedure_id}
-                matchedIncidentNumber={plan.matched_incident_number}
-                isApproved={workOrder?.status === 'APPROVED'}
-                onToggleStep={handleToggleStep}
-              />
-            </>
-          ) : (
-            <section className="panel empty-workspace-panel" aria-label="Getting started with C.O.R.E.">
-              <div className="panel-header">
-                <div>
-                  <h2 className="panel-title">C.O.R.E. — Contextual Operations &amp; Recovery Engine</h2>
-                  <p className="panel-caption">
-                    Voice-first AI recovery agent for industrial machine breakdowns. Diagnoses faults
-                    from manuals, maintenance history, and spare-part inventory, then stages a DRAFT
-                    work order for human approval.
-                  </p>
-                </div>
-                <span className="meta-pill">Simulated plant data</span>
-              </div>
-
-              <div className="how-it-works-strip" aria-label="How it works">
-                <div className="how-step">
-                  <span className="how-step-num">1</span>
-                  <div>
-                    <strong>Report the breakdown</strong>
-                    <p>Hold Space / tap to speak, or send a typed fault report.</p>
-                  </div>
-                </div>
-                <div className="how-step">
-                  <span className="how-step-num">2</span>
-                  <div>
-                    <strong>Grounded ADK diagnosis</strong>
-                    <p>C.O.R.E. searches manuals, past incidents, stock &amp; approved alternates.</p>
-                  </div>
-                </div>
-                <div className="how-step">
-                  <span className="how-step-num">3</span>
-                  <div>
-                    <strong>Human UI approval gate</strong>
-                    <p>Review the staged DRAFT work order and click Approve to reserve parts.</p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="try-demo-box">
-                <div className="try-demo-title">Try the demo</div>
-                <p className="try-demo-hint">
-                  No live run yet — recovery plan, execution steps, and the approval gate appear
-                  here after a real agent response or a persisted work order. Click a scenario chip
-                  below or hold <strong>Space</strong> to report CNC K-402 Alarm E-914:
-                </p>
-                <div className="quick-prompts" aria-label="Try the demo presets">
-                  {QUICK_PROMPTS.map((item) => (
-                    <button
-                      key={item.label}
-                      type="button"
-                      className="chip-button"
-                      disabled={isSending}
-                      onClick={() =>
-                        void handleSendMessage(item.prompt, {
-                          resetSession: true,
-                          machineIdOverride: item.machineId,
-                        })
-                      }
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </section>
-          )}
+          <CaseFile
+            plan={plan}
+            sources={sources}
+            alarm={alarm}
+            downtimeCostPerMin={machine.downtime_cost_per_min}
+            isApproved={workOrder?.status === 'APPROVED'}
+            isSelectingOption={isSelectingOption}
+            hasLiveWorkspace={shouldShowRecoveryWorkspace({ plan, workOrder, isLiveDraft })}
+            onSelectOption={handleSelectOption}
+            onToggleStep={handleToggleStep}
+          />
         </div>
       </main>
 
-      {shouldShowApprovalGate({ workOrder, isLiveDraft }) && workOrder && (
+      {shouldShowApprovalGate({ workOrder, isLiveDraft }) && workOrder ? (
         <ApprovalBar
           workOrder={workOrder}
           planParts={plan?.parts ?? []}
@@ -620,6 +640,27 @@ function App() {
           onApprove={handleApprove}
           onRequestChanges={handleRequestChanges}
         />
+      ) : (
+        <footer className="approval-bar approval-bar-idle" aria-label="Human approval required">
+          <div className="approval-info">
+            <div className="approval-title-row">
+              <span className="approval-gate-tag">Human approval required</span>
+              <span className="meta-pill">Waiting for DRAFT work order</span>
+            </div>
+            <div className="approval-hint">
+              Nothing is booked or reserved until C.O.R.E. stages a DRAFT work order and an
+              authorized person clicks Approve on screen.
+            </div>
+          </div>
+          <div className="approval-actions">
+            <button type="button" className="btn-secondary" disabled>
+              Request changes
+            </button>
+            <button type="button" className="btn-approve" disabled>
+              Approve work order and reserve parts
+            </button>
+          </div>
+        </footer>
       )}
     </div>
   )

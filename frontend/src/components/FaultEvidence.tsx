@@ -2,6 +2,7 @@ import type { AlarmInfo } from '../types'
 
 interface FaultEvidenceProps {
   alarm: AlarmInfo | null
+  embedded?: boolean
 }
 
 interface BarSpec {
@@ -12,17 +13,17 @@ interface BarSpec {
 }
 
 const SENSOR_BARS: BarSpec[] = [
-  { key: 'current_a', label: 'Spindle Current', thresholdLabel: 'limit', maxScale: 100 },
-  { key: 'rms_vibration_mms', label: 'RMS Vibration', thresholdLabel: 'limit', maxScale: 10 },
-  { key: 'bearing_temp_c', label: 'Bearing Temperature', thresholdLabel: 'nominal', maxScale: 140 },
+  { key: 'current_a', label: 'Spindle current', thresholdLabel: 'limit', maxScale: 100 },
+  { key: 'rms_vibration_mms', label: 'RMS vibration', thresholdLabel: 'limit', maxScale: 10 },
+  { key: 'bearing_temp_c', label: 'Bearing temperature', thresholdLabel: 'nominal', maxScale: 140 },
 ]
 
-export function FaultEvidence({ alarm }: FaultEvidenceProps) {
+export function FaultEvidence({ alarm, embedded = false }: FaultEvidenceProps) {
   if (!alarm) {
     return (
-      <section className="panel" aria-label="Fault evidence">
+      <section className={embedded ? 'panel-embedded' : 'panel'} aria-label="Fault evidence">
         <div className="panel-header">
-          <h2 className="panel-title">Fault Evidence</h2>
+          <h2 className="panel-title">Fault evidence</h2>
         </div>
         <p className="muted-text">No active alarm telemetry for this machine.</p>
       </section>
@@ -30,10 +31,10 @@ export function FaultEvidence({ alarm }: FaultEvidenceProps) {
   }
 
   return (
-    <section className="panel" aria-label="Fault evidence">
+    <section className={embedded ? 'panel-embedded' : 'panel'} aria-label="Fault evidence">
       <div className="panel-header">
         <div>
-          <h2 className="panel-title">Fault Evidence · Alarm {alarm.alarm_code}</h2>
+          <h2 className="panel-title">Fault evidence · Alarm {alarm.alarm_code}</h2>
           <p className="panel-caption">{alarm.description}</p>
         </div>
         <span className="loto-chip">LOTO #{alarm.loto_procedure_id}</span>

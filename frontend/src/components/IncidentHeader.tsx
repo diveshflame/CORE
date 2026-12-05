@@ -35,7 +35,7 @@ export function IncidentHeader({
           <span className="brand-dot" aria-hidden="true" />
           <div>
             <div className="brand-title">C.O.R.E.</div>
-            <div className="brand-sub">Contextual Operations &amp; Recovery Engine</div>
+            <div className="brand-sub">Contextual Operations and Recovery Engine</div>
           </div>
         </div>
 
@@ -71,11 +71,11 @@ export function IncidentHeader({
             <span className="metric-value mono danger-text">{formatClock(downtimeSeconds)}</span>
           </div>
           <div className="downtime-metric">
-            <span className="metric-label">Cost Rate</span>
+            <span className="metric-label">Cost rate</span>
             <span className="metric-value mono">${costPerMin.toLocaleString()} / min</span>
           </div>
           <div className="downtime-metric">
-            <span className="metric-label">Accrued Loss</span>
+            <span className="metric-label">Accrued loss</span>
             <span className="metric-value mono warn-text">${totalLoss.toLocaleString()}</span>
           </div>
         </div>
@@ -83,9 +83,11 @@ export function IncidentHeader({
         <div className="status-stack">
           <span className={`conn-pill ${backendConnected ? 'conn-ok' : 'conn-off'}`}>
             <span className="conn-indicator" />
-            {backendConnected ? 'Connected to plant systems' : 'Backend offline (preview)'}
+            {backendConnected ? 'Connected to plant systems' : 'Backend offline'}
           </span>
-          {usingMockData && <span className="sim-note">All data shown is simulated</span>}
+          <span className="sim-note">
+            {usingMockData ? 'Simulated plant data (offline fallback)' : 'Simulated plant data'}
+          </span>
         </div>
       </div>
     </header>

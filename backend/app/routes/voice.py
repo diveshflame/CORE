@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import re
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -68,12 +69,68 @@ def _classify_live_error(exc: Exception) -> tuple[str, str]:
     )
 
 
-def _build_readback_text(reply: str, draft_wo: dict[str, Any] | None) -> str:
-    """Build concise plain-text read-back for Gemini Live to read verbatim."""
-    clean = reply.replace("**", "").replace("###", "").replace("`", "").strip()
-    # Keep spoken read-back concise (first ~650 chars)
-    if len(clean) > 650:
-        clean = clean[:647].rstrip() + "..."
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
+_MD_HEADING_RE = re.compile(r"(?m)^\s*#{1,6}\s+")
+_MD_BULLET_RE = re.compile(r"(?m)^\s*[-*+]\s+")
+
+
+def _strip_markdown(text: str) -> str:
+    """Convert markdown text to clean single-line plain text for spoken read-back."""
+    cleaned = _MD_LINK_RE.sub(r"\1", text)
+    cleaned = _MD_HEADING_RE.sub("", cleaned)
+    cleaned = _MD_BULLET_RE.sub("", cleaned)
+    for token in ("**", "__", "`", "*", "#"):
+        cleaned = cleaned.replace(token, "")
+    return " ".join(cleaned.split()).strip()
+
+
+def _build_readback_text(
+    reply: str,
+    draft_wo: dict[str, Any] | None,
+    plan: dict[str, Any] | None = None,
+) -> str:
+    """Build concise plain-text spoken_summary for Gemini Live to read verbatim.
+
+    When a structured recovery plan exists, summarizes machine/alarm, diagnosis,
+    recommended action with qualified recovery time, LOTO prerequisite, and DRAFT
+    work order status rather than reading the full markdown response.
+    """
+    if plan and plan.get("recommended_option"):
+        parts: list[str] = []
+        machine_id = _strip_markdown(str(plan.get("machine_id") or ""))
+        alarm_code = _strip_markdown(str(plan.get("alarm_code") or ""))
+        if machine_id and alarm_code:
+            parts.append(f"Machine {machine_id}, alarm {alarm_code}.")
+        elif machine_id:
+            parts.append(f"Machine {machine_id}.")
+
+        finding = _strip_markdown(str(plan.get("finding") or ""))
+        if finding:
+            parts.append(finding if finding.endswith(".") else f"{finding}.")
+
+        rec_opt = _strip_markdown(str(plan.get("recommended_option") or ""))
+        est_min = plan.get("estimated_recovery_min")
+        matched_inc = plan.get("matched_incident_number")
+        if rec_opt:
+            if est_min and matched_inc:
+                parts.append(
+                    f"Recommended action: {rec_opt}, estimated {est_min} minutes based on past incident {matched_inc}."
+                )
+            elif est_min:
+                parts.append(f"Recommended action: {rec_opt}, estimated {est_min} minutes.")
+            else:
+                parts.append(f"Recommended action: {rec_opt}.")
+
+        loto_id = _strip_markdown(str(plan.get("loto_procedure_id") or ""))
+        if loto_id:
+            parts.append(f"Complete LOTO procedure {loto_id} before starting work.")
+
+        clean = " ".join(parts).strip()
+    else:
+        clean = _strip_markdown(reply)
+        if len(clean) > 420:
+            clean = clean[:417].rstrip() + "..."
+
     if draft_wo and draft_wo.get("status") == "DRAFT" and draft_wo.get("id"):
         wo_id = draft_wo["id"]
         if wo_id not in clean:
@@ -532,6 +589,8 @@ async def _handle_finalized_ptt_turn(
 
     # Normal breakdown / follow-up turn -> run backend ADK agent (DRAFT-only!)
     with SessionLocal() as db:
+        prior_record = db.get(IncidentSession, session_id)
+        prior_plan = prior_record.plan if prior_record is not None else None
         chat_response = await chat_incident(
             payload=ChatRequest(
                 message=final_transcript,
@@ -552,7 +611,13 @@ async def _handle_finalized_ptt_turn(
     safe_response = {k: v for k, v in chat_response.items() if k != "confirmation_token"}
     await websocket.send_json({"type": "incident_update", **safe_response})
 
-    readback_text = _build_readback_text(chat_response.get("reply", ""), draft_wo)
+    new_plan = chat_response.get("plan")
+    plan_updated = new_plan is not None and new_plan != prior_plan
+    readback_text = _build_readback_text(
+        chat_response.get("reply", ""),
+        draft_wo if plan_updated else None,
+        plan=new_plan if plan_updated else None,
+    )
     if readback_text:
         draft_wo_id = draft_wo["id"] if (draft_wo and draft_wo.get("status") == "DRAFT") else None
         guard.begin_verbatim_readback(draft_wo_id=draft_wo_id, expected_text=readback_text)

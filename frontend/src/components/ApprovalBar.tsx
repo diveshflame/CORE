@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { RecoveryPart, WorkOrderInfo } from '../types'
+import { OverlayDialog, type OverlayCloseReason } from './OverlayDialog'
 
 interface ApprovalBarProps {
   workOrder: WorkOrderInfo
@@ -23,8 +24,10 @@ export function ApprovalBar({
   onRequestChanges,
 }: ApprovalBarProps) {
   const [approver, setApprover] = useState('K. Nakamura (Shift Supervisor)')
-  const [showChangeForm, setShowChangeForm] = useState(false)
+  const [showChangeModal, setShowChangeModal] = useState(false)
   const [changeNotes, setChangeNotes] = useState('')
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const notesTextareaRef = useRef<HTMLTextAreaElement | null>(null)
 
   const isDraft = workOrder.status === 'DRAFT'
   const isApproved = workOrder.status === 'APPROVED'
@@ -36,12 +39,29 @@ export function ApprovalBar({
     planParts.filter((p) => p.is_alternate).map((p) => [p.part_number.toUpperCase(), p]),
   )
 
+  function handleCloseChangeModal(reason: OverlayCloseReason) {
+    if (reason === 'backdrop' && changeNotes.trim().length > 0) {
+      setConfirmDiscard(true)
+      return
+    }
+    // Keep draft text if closed by accident (Esc / Cancel)
+    setConfirmDiscard(false)
+    setShowChangeModal(false)
+  }
+
+  function handleDiscardAndClose() {
+    setChangeNotes('')
+    setConfirmDiscard(false)
+    setShowChangeModal(false)
+  }
+
   async function handleSubmitChangeRequest() {
     const trimmed = changeNotes.trim()
     if (!trimmed || isSubmitting) {
       return
     }
-    setShowChangeForm(false)
+    setConfirmDiscard(false)
+    setShowChangeModal(false)
     setChangeNotes('')
     await onRequestChanges(approver, trimmed)
   }
@@ -50,12 +70,15 @@ export function ApprovalBar({
     <footer className="approval-bar" aria-label="Human approval gate">
       <div className="approval-info">
         <div className="approval-title-row">
-          <span className="approval-gate-tag">HUMAN APPROVAL GATE</span>
+          <span className="approval-gate-tag">Human approval required</span>
           <strong className="mono">{workOrder.id}</strong>
           <span className="meta-pill">{workOrder.priority}</span>
           <span className={`wo-status-badge status-${workOrder.status.toLowerCase()}`}>
-            {workOrder.status}
+            {workOrder.status.replace(/_/g, ' ')}
           </span>
+          {hasOutOfStockPart && !isApproved && (
+            <span className="wo-status-badge status-out_of_stock">OUT OF STOCK</span>
+          )}
           {workOrder.assignee && (
             <span className="approval-assignee">Assignee: {workOrder.assignee}</span>
           )}
@@ -97,44 +120,8 @@ export function ApprovalBar({
           <div className="approval-feedback">
             <strong>Requested changes:</strong> {workOrder.review_notes}
             {isRevising
-              ? ` — C.O.R.E. is revising ${workOrder.id} back to DRAFT...`
+              ? ` — C.O.R.E. is revising ${workOrder.id} back to DRAFT…`
               : ` — awaiting revised DRAFT for ${workOrder.id}.`}
-          </div>
-        )}
-        {showChangeForm && isDraft && (
-          <div className="change-notes-form" role="region" aria-label="Request work order changes">
-            <label className="change-notes-label">
-              <span>Revision notes (required)</span>
-              <textarea
-                className="change-notes-input"
-                rows={2}
-                value={changeNotes}
-                onChange={(e) => setChangeNotes(e.target.value)}
-                placeholder="Describe what C.O.R.E. should revise (e.g., use approved alternate FAG-B7014-C)..."
-                disabled={isSubmitting}
-              />
-            </label>
-            <div className="change-notes-actions">
-              <button
-                type="button"
-                className="btn-secondary btn-compact"
-                disabled={isSubmitting}
-                onClick={() => {
-                  setShowChangeForm(false)
-                  setChangeNotes('')
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn-primary btn-compact"
-                disabled={isSubmitting || !changeNotes.trim()}
-                onClick={() => void handleSubmitChangeRequest()}
-              >
-                Submit change request
-              </button>
-            </div>
           </div>
         )}
         {isApproved && workOrder.approved_by && (
@@ -165,9 +152,12 @@ export function ApprovalBar({
           type="button"
           className="btn-secondary"
           disabled={!isDraft || isSubmitting}
-          onClick={() => setShowChangeForm((prev) => !prev)}
+          onClick={() => {
+            setConfirmDiscard(false)
+            setShowChangeModal(true)
+          }}
         >
-          {showChangeForm ? 'Hide notes' : 'Request changes'}
+          Request changes
         </button>
 
         <button
@@ -177,12 +167,95 @@ export function ApprovalBar({
           onClick={() => void onApprove(approver)}
         >
           {isApproved
-            ? 'Approved & Reserved'
+            ? 'Approved and reserved'
             : isSubmitting
-              ? 'Processing...'
-              : 'Approve & reserve parts'}
+              ? 'Processing…'
+              : 'Approve work order and reserve parts'}
         </button>
       </div>
+
+      <OverlayDialog
+        open={showChangeModal && isDraft}
+        variant="modal"
+        titleId="request-changes-modal-title"
+        initialFocusRef={notesTextareaRef}
+        onRequestClose={handleCloseChangeModal}
+      >
+        <div className="overlay-header">
+          <h2 id="request-changes-modal-title" className="overlay-title">
+            Request changes to {workOrder.id}
+          </h2>
+          <button
+            type="button"
+            className="btn-secondary btn-compact"
+            onClick={() => handleCloseChangeModal('button')}
+          >
+            Close
+          </button>
+        </div>
+
+        <label className="change-notes-label">
+          <span>Review notes (required)</span>
+          <textarea
+            ref={notesTextareaRef}
+            className="change-notes-input"
+            rows={4}
+            value={changeNotes}
+            onChange={(e) => {
+              setChangeNotes(e.target.value)
+              if (confirmDiscard) {
+                setConfirmDiscard(false)
+              }
+            }}
+            placeholder="Describe what C.O.R.E. should revise (e.g., use approved alternate FAG-B7014-C)…"
+            disabled={isSubmitting}
+          />
+        </label>
+
+        {confirmDiscard && (
+          <div className="discard-confirm-bar" role="alert">
+            <span>You have unsaved review notes. Discard your draft or keep editing?</span>
+            <div className="discard-confirm-actions">
+              <button
+                type="button"
+                className="btn-secondary btn-compact"
+                onClick={() => {
+                  setConfirmDiscard(false)
+                  notesTextareaRef.current?.focus()
+                }}
+              >
+                Keep editing
+              </button>
+              <button
+                type="button"
+                className="btn-danger btn-compact"
+                onClick={handleDiscardAndClose}
+              >
+                Discard draft
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="overlay-footer">
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={isSubmitting}
+            onClick={() => handleCloseChangeModal('button')}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={isSubmitting || !changeNotes.trim()}
+            onClick={() => void handleSubmitChangeRequest()}
+          >
+            Send
+          </button>
+        </div>
+      </OverlayDialog>
     </footer>
   )
 }

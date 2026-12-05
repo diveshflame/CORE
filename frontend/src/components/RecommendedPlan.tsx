@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import { fetchSourceDetail } from '../api'
+import { describeComparedOption, formatDowntimeDuration } from '../formatDuration'
 import type { RecoveryOption, RecoveryPlan, SourceDetail } from '../types'
+import { OverlayDialog } from './OverlayDialog'
 
 interface RecommendedPlanProps {
   plan: RecoveryPlan
   sources: string[]
   downtimeCostPerMin: number
   isSelectingOption?: boolean
+  hideFindingBanner?: boolean
   onSelectOption?: (option: RecoveryOption) => Promise<void>
 }
 
@@ -40,6 +43,7 @@ export function RecommendedPlan({
   sources,
   downtimeCostPerMin,
   isSelectingOption = false,
+  hideFindingBanner = false,
   onSelectOption,
 }: RecommendedPlanProps) {
   const [showCompare, setShowCompare] = useState(false)
@@ -97,15 +101,20 @@ export function RecommendedPlan({
 
   return (
     <div className="plan-stack">
-      <section className="finding-banner" aria-label="C.O.R.E. finding">
-        <div className="finding-tag">C.O.R.E. FINDING</div>
-        <p className="finding-text">{plan.finding}</p>
-      </section>
+      {!hideFindingBanner && (
+        <section className="finding-banner" aria-label="C.O.R.E. finding">
+          <div className="finding-tag">C.O.R.E. finding</div>
+          <p className="finding-text">{plan.finding}</p>
+        </section>
+      )}
 
-      <section className="panel plan-panel" aria-label="Recommended recovery plan">
+      <section
+        className={hideFindingBanner ? 'plan-panel-embedded' : 'panel plan-panel'}
+        aria-label="Recommended recovery plan"
+      >
         <div className="panel-header">
           <div>
-            <div className="eyebrow">RECOMMENDED RECOVERY PLAN</div>
+            <div className="eyebrow">Recommended recovery plan</div>
             <h2 className="plan-headline">{plan.recommended_option}</h2>
           </div>
           {plan.options_compared.length > 1 && (
@@ -121,7 +130,7 @@ export function RecommendedPlan({
 
         <div className="kpi-grid">
           <div className="kpi-card">
-            <span className="kpi-label">Est. Recovery Time</span>
+            <span className="kpi-label">Est. recovery time</span>
             <span className="kpi-value mono">{plan.estimated_recovery_min} min</span>
             {plan.matched_incident_number ? (
               <span className="kpi-sub">
@@ -138,19 +147,19 @@ export function RecommendedPlan({
             <span className="kpi-sub">LLM estimate</span>
           </div>
           <div className="kpi-card">
-            <span className="kpi-label">Parts Status</span>
+            <span className="kpi-label">Parts status</span>
             <span className={`kpi-value ${allInStock ? 'ok-text' : 'warn-text'}`}>
               {allInStock ? 'In stock' : 'Check alternate'}
             </span>
           </div>
           <div className="kpi-card">
-            <span className="kpi-label">Est. Downtime Saved</span>
+            <span className="kpi-label">Projected downtime cost avoided</span>
             <span className="kpi-value mono accent-text">
               {dollarsSaved !== null ? `$${dollarsSaved.toLocaleString()}` : '—'}
             </span>
             <span className="kpi-sub">
               {baselineOption && minutesSaved !== null
-                ? `Saves ${minutesSaved} min vs ${baselineOption.estimated_recovery_min} min alt`
+                ? `Based on ${formatDowntimeDuration(baselineOption.estimated_recovery_min)} (${describeComparedOption(baselineOption.name)}) vs ${formatDowntimeDuration(plan.estimated_recovery_min)} recovery at $${downtimeCostPerMin.toLocaleString()}/min. Simulated plant economics.`
                 : 'No compared baseline'}
             </span>
           </div>
@@ -210,7 +219,7 @@ export function RecommendedPlan({
                         disabled={isSelectingOption}
                         onClick={() => void onSelectOption(opt)}
                       >
-                        {isSelectingOption ? 'Creating draft...' : 'Select & Draft Option'}
+                        {isSelectingOption ? 'Creating draft…' : 'Select and draft option'}
                       </button>
                     )
                   )}
@@ -264,38 +273,77 @@ export function RecommendedPlan({
             </div>
           )}
 
-          {selectedSourceId && (
-            <div className="source-drawer" role="region" aria-label={`Source details for ${selectedSourceId}`}>
-              <div className="source-drawer-header">
-                <div>
-                  <span className="source-kind">{sourceDetail?.kind ?? describeSource(selectedSourceId).kind}</span>{' '}
-                  <strong className="mono">{selectedSourceId}</strong>
-                  {sourceDetail?.title && <div className="source-drawer-title">{sourceDetail.title}</div>}
+          <OverlayDialog
+            open={selectedSourceId !== null}
+            variant="drawer"
+            titleId="source-drawer-title"
+            onRequestClose={() => {
+              setSelectedSourceId(null)
+              setSourceDetail(null)
+              setSourceError(null)
+            }}
+          >
+            {selectedSourceId && (
+              <div className="source-drawer-content">
+                <div className="overlay-header">
+                  <div>
+                    <div className="source-drawer-kicker">
+                      <span className="source-kind">
+                        {sourceDetail?.kind ?? describeSource(selectedSourceId).kind}
+                      </span>{' '}
+                      <strong className="mono">{selectedSourceId}</strong>
+                    </div>
+                    <h2 id="source-drawer-title" className="overlay-title">
+                      {sourceDetail?.title ?? describeSource(selectedSourceId).label}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-compact"
+                    onClick={() => {
+                      setSelectedSourceId(null)
+                      setSourceDetail(null)
+                      setSourceError(null)
+                    }}
+                  >
+                    Close
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  className="btn-secondary btn-compact"
-                  onClick={() => {
-                    setSelectedSourceId(null)
-                    setSourceDetail(null)
-                    setSourceError(null)
-                  }}
-                >
-                  Close
-                </button>
+
+                {mergedSources.length + consideredSources.length > 1 && (
+                  <div className="drawer-source-switcher" aria-label="Switch source">
+                    {[...mergedSources, ...consideredSources].map((src) => (
+                      <button
+                        key={`drawer-${src}`}
+                        type="button"
+                        className={`source-badge source-badge-btn ${selectedSourceId === src ? 'source-badge-active' : ''}`}
+                        onClick={() => {
+                          if (src !== selectedSourceId) {
+                            void handleInspectSource(src)
+                          }
+                        }}
+                      >
+                        <span className="mono">{src}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {sourceLoading && (
+                  <div className="source-drawer-meta">Loading source passage…</div>
+                )}
+                {sourceError && <div className="source-drawer-error">{sourceError}</div>}
+                {sourceDetail && (
+                  <div className="source-drawer-body">
+                    {sourceDetail.location && (
+                      <div className="source-drawer-meta">{sourceDetail.location}</div>
+                    )}
+                    <pre className="source-drawer-passage">{sourceDetail.passage}</pre>
+                  </div>
+                )}
               </div>
-              {sourceLoading && <div className="source-drawer-meta">Loading source passage...</div>}
-              {sourceError && <div className="source-drawer-error">{sourceError}</div>}
-              {sourceDetail && (
-                <>
-                  {sourceDetail.location && (
-                    <div className="source-drawer-meta">{sourceDetail.location}</div>
-                  )}
-                  <pre className="source-drawer-passage">{sourceDetail.passage}</pre>
-                </>
-              )}
-            </div>
-          )}
+            )}
+          </OverlayDialog>
         </div>
       </section>
     </div>
