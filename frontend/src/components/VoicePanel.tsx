@@ -186,6 +186,12 @@ export function VoicePanel({
       </div>
 
       <div className="transcript-list">
+        {messages.length === 0 && !isSending && (
+          <div className="transcript-empty">
+            No live conversation yet. Tap to talk (or hold <strong>Space</strong>), pick a K-402
+            scenario chip above, or type a fault report below.
+          </div>
+        )}
         {messages.map((msg, idx) => (
           <article
             key={`${msg.timestamp}-${idx}`}

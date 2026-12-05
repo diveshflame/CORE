@@ -18,11 +18,13 @@ import { IncidentHeader } from './components/IncidentHeader'
 import { RecommendedPlan } from './components/RecommendedPlan'
 import { VoicePanel } from './components/VoicePanel'
 import {
+  shouldShowApprovalGate,
+  shouldShowRecoveryWorkspace,
+} from './displayState'
+import {
   INITIAL_ALARM,
   INITIAL_MACHINE,
-  INITIAL_MESSAGES,
-  INITIAL_PLAN,
-  INITIAL_PREVIEW_WORK_ORDER,
+  QUICK_PROMPTS,
 } from './mockData'
 import type {
   AlarmInfo,
@@ -63,11 +65,11 @@ function App() {
 
   const [machine, setMachine] = useState<MachineInfo>(INITIAL_MACHINE)
   const [alarm, setAlarm] = useState<AlarmInfo | null>(INITIAL_ALARM)
-  const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES)
-  const [plan, setPlan] = useState<RecoveryPlan>(INITIAL_PLAN)
-  const [sources, setSources] = useState<string[]>(INITIAL_PLAN.sources)
+  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [plan, setPlan] = useState<RecoveryPlan | null>(null)
+  const [sources, setSources] = useState<string[]>([])
   const [toolCalls, setToolCalls] = useState<ToolCallRecord[]>([])
-  const [workOrder, setWorkOrder] = useState<WorkOrderInfo>(INITIAL_PREVIEW_WORK_ORDER)
+  const [workOrder, setWorkOrder] = useState<WorkOrderInfo | null>(null)
   const [isLiveDraft, setIsLiveDraft] = useState(false)
 
   const [isSending, setIsSending] = useState(false)
@@ -166,19 +168,19 @@ function App() {
 
   // D4: Derive downtime clock from actual incident start timestamp in data (freezes on APPROVED)
   useEffect(() => {
-    if (!incidentStartedAt || workOrder.status === 'APPROVED') {
+    if (!incidentStartedAt || workOrder?.status === 'APPROVED') {
       return undefined
     }
     const timer = window.setInterval(() => {
       setNowMs(Date.now())
     }, 1000)
     return () => window.clearInterval(timer)
-  }, [incidentStartedAt, workOrder.status])
+  }, [incidentStartedAt, workOrder?.status])
 
   const downtimeSeconds = computeElapsedSeconds(
     incidentStartedAt,
     nowMs,
-    workOrder.status === 'APPROVED' ? workOrder.approved_at : null,
+    workOrder?.status === 'APPROVED' ? workOrder.approved_at : null,
   )
 
   const hydrateMachineAndWorkOrder = useCallback(async (machineId: string) => {
@@ -208,12 +210,25 @@ function App() {
         }
         if (activeOrder.execution_steps && activeOrder.execution_steps.length > 0) {
           setPlan((prev) => ({
-            ...prev,
             machine_id: activeOrder.machine_id,
             alarm_code: activeOrder.alarm_code,
-            recommended_option: activeOrder.recommended_option || prev.recommended_option,
-            estimated_recovery_min: activeOrder.estimated_recovery_min || prev.estimated_recovery_min,
-            loto_procedure_id: activeOrder.loto_procedure_id || prev.loto_procedure_id,
+            finding: prev?.finding ?? activeOrder.title,
+            matched_incident_number: prev?.matched_incident_number ?? null,
+            recommended_option: activeOrder.recommended_option || prev?.recommended_option || activeOrder.title,
+            estimated_recovery_min: activeOrder.estimated_recovery_min || prev?.estimated_recovery_min || 0,
+            confidence_pct: prev?.confidence_pct ?? 0,
+            loto_procedure_id: activeOrder.loto_procedure_id || prev?.loto_procedure_id || 'E-12',
+            parts:
+              prev?.parts ??
+              activeOrder.parts_requested.map((p) => ({
+                part_number: p.part_number,
+                name: p.name ?? p.part_number,
+                quantity: p.quantity,
+                in_stock: p.available_quantity >= p.quantity,
+                available_quantity: p.available_quantity,
+                warehouse_location: p.warehouse_location ?? null,
+              })),
+            options_compared: prev?.options_compared ?? [],
             steps: activeOrder.execution_steps.map((s) => ({
               step: s.step,
               instruction: s.instruction,
@@ -221,15 +236,17 @@ function App() {
               torque_nm: s.torque_nm ?? null,
               completed: Boolean(s.completed),
             })),
-            sources: activeOrder.sources.length > 0 ? activeOrder.sources : prev.sources,
+            sources: activeOrder.sources.length > 0 ? activeOrder.sources : (prev?.sources ?? []),
+            considered_sources: prev?.considered_sources ?? [],
             draft_work_order_id: activeOrder.id,
+            requires_human_approval: prev?.requires_human_approval ?? true,
           }))
         }
         if (activeOrder.sources.length > 0) {
           setSources(activeOrder.sources)
         }
       } else {
-        setWorkOrder(INITIAL_PREVIEW_WORK_ORDER)
+        setWorkOrder(null)
         setIsLiveDraft(false)
       }
     } catch {
@@ -343,6 +360,9 @@ function App() {
   }
 
   async function handleSelectOption(option: RecoveryOption) {
+    if (!plan) {
+      return
+    }
     setIsSelectingOption(true)
     setApprovalFeedback(null)
     try {
@@ -379,16 +399,20 @@ function App() {
       setUsingMockData(false)
       setWorkOrder(res.work_order)
       setIsLiveDraft(true)
-      setPlan((prev) => ({
-        ...prev,
-        recommended_option: option.name,
-        estimated_recovery_min: option.estimated_recovery_min,
-        draft_work_order_id: res.work_order_id,
-        options_compared: prev.options_compared.map((opt) => ({
-          ...opt,
-          recommended: opt.name === option.name,
-        })),
-      }))
+      setPlan((prev) =>
+        prev
+          ? {
+              ...prev,
+              recommended_option: option.name,
+              estimated_recovery_min: option.estimated_recovery_min,
+              draft_work_order_id: res.work_order_id,
+              options_compared: prev.options_compared.map((opt) => ({
+                ...opt,
+                recommended: opt.name === option.name,
+              })),
+            }
+          : prev,
+      )
       setApprovalFeedback(
         `Draft work order ${res.work_order_id} created for "${option.name}". Review and approve to reserve parts.`,
       )
@@ -405,10 +429,13 @@ function App() {
 
   function handleToggleStep(stepNumber: number, completed: boolean) {
     // D21: Execution step checkboxes are read-only until the work order is APPROVED
-    if (workOrder.status !== 'APPROVED') {
+    if (!workOrder || workOrder.status !== 'APPROVED') {
       return
     }
     setPlan((prev) => {
+      if (!prev) {
+        return prev
+      }
       const lotoStep =
         prev.steps.find((s) => /loto|zero[- ]energy/i.test(s.instruction)) ?? prev.steps[0]
       if (completed && lotoStep && stepNumber > lotoStep.step && !lotoStep.completed) {
@@ -445,7 +472,7 @@ function App() {
   }
 
   async function handleApprove(approvedBy: string) {
-    if (!isLiveDraft) {
+    if (!workOrder || !isLiveDraft) {
       return
     }
     setIsApproving(true)
@@ -467,7 +494,7 @@ function App() {
   }
 
   async function handleRequestChanges(requestedBy: string, comment: string) {
-    if (!isLiveDraft) {
+    if (!workOrder || !isLiveDraft) {
       return
     }
     const targetWoId = workOrder.id
@@ -546,33 +573,104 @@ function App() {
         </div>
 
         <div className="col-right">
-          <RecommendedPlan
-            plan={plan}
-            sources={sources}
-            downtimeCostPerMin={machine.downtime_cost_per_min}
-            isSelectingOption={isSelectingOption}
-            onSelectOption={handleSelectOption}
-          />
-          <ExecutionSteps
-            steps={plan.steps}
-            lotoProcedureId={plan.loto_procedure_id}
-            matchedIncidentNumber={plan.matched_incident_number}
-            isApproved={workOrder.status === 'APPROVED'}
-            onToggleStep={handleToggleStep}
-          />
+          {shouldShowRecoveryWorkspace({ plan, workOrder, isLiveDraft }) && plan ? (
+            <>
+              <RecommendedPlan
+                plan={plan}
+                sources={sources}
+                downtimeCostPerMin={machine.downtime_cost_per_min}
+                isSelectingOption={isSelectingOption}
+                onSelectOption={handleSelectOption}
+              />
+              <ExecutionSteps
+                steps={plan.steps}
+                lotoProcedureId={plan.loto_procedure_id}
+                matchedIncidentNumber={plan.matched_incident_number}
+                isApproved={workOrder?.status === 'APPROVED'}
+                onToggleStep={handleToggleStep}
+              />
+            </>
+          ) : (
+            <section className="panel empty-workspace-panel" aria-label="Getting started with C.O.R.E.">
+              <div className="panel-header">
+                <div>
+                  <h2 className="panel-title">C.O.R.E. — Contextual Operations &amp; Recovery Engine</h2>
+                  <p className="panel-caption">
+                    Voice-first AI recovery agent for industrial machine breakdowns. Diagnoses faults
+                    from manuals, maintenance history, and spare-part inventory, then stages a DRAFT
+                    work order for human approval.
+                  </p>
+                </div>
+                <span className="meta-pill">Simulated plant data</span>
+              </div>
+
+              <div className="how-it-works-strip" aria-label="How it works">
+                <div className="how-step">
+                  <span className="how-step-num">1</span>
+                  <div>
+                    <strong>Report the breakdown</strong>
+                    <p>Hold Space / tap to speak, or send a typed fault report.</p>
+                  </div>
+                </div>
+                <div className="how-step">
+                  <span className="how-step-num">2</span>
+                  <div>
+                    <strong>Grounded ADK diagnosis</strong>
+                    <p>C.O.R.E. searches manuals, past incidents, stock &amp; approved alternates.</p>
+                  </div>
+                </div>
+                <div className="how-step">
+                  <span className="how-step-num">3</span>
+                  <div>
+                    <strong>Human UI approval gate</strong>
+                    <p>Review the staged DRAFT work order and click Approve to reserve parts.</p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="try-demo-box">
+                <div className="try-demo-title">Try the demo</div>
+                <p className="try-demo-hint">
+                  No live run yet — recovery plan, execution steps, and the approval gate appear
+                  here after a real agent response or a persisted work order. Click a scenario chip
+                  below or hold <strong>Space</strong> to report CNC K-402 Alarm E-914:
+                </p>
+                <div className="quick-prompts" aria-label="Try the demo presets">
+                  {QUICK_PROMPTS.map((item) => (
+                    <button
+                      key={item.label}
+                      type="button"
+                      className="chip-button"
+                      disabled={isSending}
+                      onClick={() =>
+                        void handleSendMessage(item.prompt, {
+                          resetSession: true,
+                          machineIdOverride: item.machineId,
+                        })
+                      }
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </section>
+          )}
         </div>
       </main>
 
-      <ApprovalBar
-        workOrder={workOrder}
-        planParts={plan.parts}
-        isLiveDraft={isLiveDraft}
-        isSubmitting={isApproving}
-        isRevising={isSending && workOrder.status === 'CHANGES_REQUESTED'}
-        feedbackMessage={approvalFeedback}
-        onApprove={handleApprove}
-        onRequestChanges={handleRequestChanges}
-      />
+      {shouldShowApprovalGate({ workOrder, isLiveDraft }) && workOrder && (
+        <ApprovalBar
+          workOrder={workOrder}
+          planParts={plan?.parts ?? []}
+          isLiveDraft={isLiveDraft}
+          isSubmitting={isApproving}
+          isRevising={isSending && workOrder.status === 'CHANGES_REQUESTED'}
+          feedbackMessage={approvalFeedback}
+          onApprove={handleApprove}
+          onRequestChanges={handleRequestChanges}
+        />
+      )}
     </div>
   )
 }
