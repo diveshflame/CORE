@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
-import re
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -32,6 +31,7 @@ from backend.app.services.voice_live import (
     is_voice_approval_attempt,
     readback_matches,
 )
+from backend.app.services.voice_readback import build_readback_text
 from backend.app.services.work_order_approval import (
     _normalize_phrase,
     commit_work_order_and_reserve,
@@ -69,77 +69,23 @@ def _classify_live_error(exc: Exception) -> tuple[str, str]:
     )
 
 
-_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
-_MD_HEADING_RE = re.compile(r"(?m)^\s*#{1,6}\s+")
-_MD_BULLET_RE = re.compile(r"(?m)^\s*[-*+]\s+")
-
-
-def _strip_markdown(text: str) -> str:
-    """Convert markdown text to clean single-line plain text for spoken read-back."""
-    cleaned = _MD_LINK_RE.sub(r"\1", text)
-    cleaned = _MD_HEADING_RE.sub("", cleaned)
-    cleaned = _MD_BULLET_RE.sub("", cleaned)
-    for token in ("**", "__", "`", "*", "#"):
-        cleaned = cleaned.replace(token, "")
-    return " ".join(cleaned.split()).strip()
-
-
 def _build_readback_text(
     reply: str,
     draft_wo: dict[str, Any] | None,
     plan: dict[str, Any] | None = None,
+    prior_plan: dict[str, Any] | None = None,
+    user_prompt: str = "",
+    prior_user_prompt: str = "",
 ) -> str:
-    """Build concise plain-text spoken_summary for Gemini Live to read verbatim.
-
-    When a structured recovery plan exists, summarizes machine/alarm, diagnosis,
-    recommended action with qualified recovery time, LOTO prerequisite, and DRAFT
-    work order status rather than reading the full markdown response.
-    """
-    if plan and plan.get("recommended_option"):
-        parts: list[str] = []
-        machine_id = _strip_markdown(str(plan.get("machine_id") or ""))
-        alarm_code = _strip_markdown(str(plan.get("alarm_code") or ""))
-        if machine_id and alarm_code:
-            parts.append(f"Machine {machine_id}, alarm {alarm_code}.")
-        elif machine_id:
-            parts.append(f"Machine {machine_id}.")
-
-        finding = _strip_markdown(str(plan.get("finding") or ""))
-        if finding:
-            parts.append(finding if finding.endswith(".") else f"{finding}.")
-
-        rec_opt = _strip_markdown(str(plan.get("recommended_option") or ""))
-        est_min = plan.get("estimated_recovery_min")
-        matched_inc = plan.get("matched_incident_number")
-        if rec_opt:
-            if est_min and matched_inc:
-                parts.append(
-                    f"Recommended action: {rec_opt}, estimated {est_min} minutes based on past incident {matched_inc}."
-                )
-            elif est_min:
-                parts.append(f"Recommended action: {rec_opt}, estimated {est_min} minutes.")
-            else:
-                parts.append(f"Recommended action: {rec_opt}.")
-
-        loto_id = _strip_markdown(str(plan.get("loto_procedure_id") or ""))
-        if loto_id:
-            parts.append(f"Complete LOTO procedure {loto_id} before starting work.")
-
-        clean = " ".join(parts).strip()
-    else:
-        clean = _strip_markdown(reply)
-        if len(clean) > 420:
-            clean = clean[:417].rstrip() + "..."
-
-    if draft_wo and draft_wo.get("status") == "DRAFT" and draft_wo.get("id"):
-        wo_id = draft_wo["id"]
-        if wo_id not in clean:
-            clean = f"{clean} Draft work order {wo_id} is staged for review."
-        if settings.enable_voice_commit:
-            clean = f"{clean} Say Confirm {wo_id} or click Approve in the dashboard to reserve parts."
-        else:
-            clean = f"{clean} Please review the plan and approve on the screen to reserve parts."
-    return clean
+    """Build concise plain-text spoken_summary for Gemini Live to read verbatim."""
+    return build_readback_text(
+        reply,
+        draft_wo,
+        plan=plan,
+        prior_plan=prior_plan,
+        user_prompt=user_prompt,
+        prior_user_prompt=prior_user_prompt,
+    )
 
 
 @router.websocket("/voice/{session_id}")
@@ -187,6 +133,7 @@ async def voice_session_ws(
     accumulated_input_parts: list[str] = []
     spoken_output_parts: list[str] = []
     turn_has_final_input = False
+    last_user_transcript = ""
     transcript_ready = asyncio.Event()
     live_error_box: list[Exception] = []
 
@@ -375,10 +322,12 @@ async def voice_session_ws(
                             machine_id=machine_id,
                             technician=technician,
                             final_transcript=candidate_transcript,
+                            prior_user_transcript=last_user_transcript,
                             is_final_input=has_explicit_final,
                             turn_id=turn_id,
                             runner_fn=runner_fn,
                         )
+                        last_user_transcript = candidate_transcript
             finally:
                 live_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -406,6 +355,7 @@ async def _handle_finalized_ptt_turn(
     is_final_input: bool,
     turn_id: int,
     runner_fn: AgentRunnerFn,
+    prior_user_transcript: str = "",
 ) -> None:
     """Process one PTT user input transcript through either M7.1 commit gate or ADK agent.
 
@@ -612,11 +562,13 @@ async def _handle_finalized_ptt_turn(
     await websocket.send_json({"type": "incident_update", **safe_response})
 
     new_plan = chat_response.get("plan")
-    plan_updated = new_plan is not None and new_plan != prior_plan
     readback_text = _build_readback_text(
         chat_response.get("reply", ""),
-        draft_wo if plan_updated else None,
-        plan=new_plan if plan_updated else None,
+        draft_wo,
+        plan=new_plan,
+        prior_plan=prior_plan,
+        user_prompt=final_transcript,
+        prior_user_prompt=prior_user_transcript,
     )
     if readback_text:
         draft_wo_id = draft_wo["id"] if (draft_wo and draft_wo.get("status") == "DRAFT") else None
