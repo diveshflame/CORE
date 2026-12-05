@@ -4,7 +4,6 @@ import {
   BACKEND_UNREACHABLE_MESSAGE,
   checkBackendHealth,
   fetchMachineContext,
-  listWorkOrders,
   requestWorkOrderChanges,
   selectRecoveryOption,
   sendIncidentChat,
@@ -184,73 +183,24 @@ function App() {
   )
 
   const hydrateMachineAndWorkOrder = useCallback(async (machineId: string) => {
+    setSessionId(null)
+    setMessages([])
+    setToolCalls([])
+    setSources([])
+    setPlan(null)
+    setWorkOrder(null)
+    setIsLiveDraft(false)
+    setApprovalFeedback(null)
+    setElapsedMs(null)
+    setIncidentStartedAt(null)
     try {
       const ctx = await fetchMachineContext(machineId)
       setBackendConnected(true)
       setUsingMockData(false)
       setMachine(ctx.machine)
       setAlarm(ctx.alarm)
-      setIncidentStartedAt(ctx.incident_started_at ?? null)
     } catch {
       setBackendConnected(false)
-    }
-
-    try {
-      const allOrders = await listWorkOrders(undefined, machineId)
-      setBackendConnected(true)
-      const activeOrder = allOrders.find((wo) =>
-        ['DRAFT', 'CHANGES_REQUESTED', 'APPROVED'].includes(wo.status),
-      )
-      if (activeOrder) {
-        setUsingMockData(false)
-        setWorkOrder(activeOrder)
-        setIsLiveDraft(true)
-        if (activeOrder.created_at) {
-          setIncidentStartedAt((prev) => prev ?? activeOrder.created_at)
-        }
-        if (activeOrder.execution_steps && activeOrder.execution_steps.length > 0) {
-          setPlan((prev) => ({
-            machine_id: activeOrder.machine_id,
-            alarm_code: activeOrder.alarm_code,
-            finding: prev?.finding ?? activeOrder.title,
-            matched_incident_number: prev?.matched_incident_number ?? null,
-            recommended_option: activeOrder.recommended_option || prev?.recommended_option || activeOrder.title,
-            estimated_recovery_min: activeOrder.estimated_recovery_min || prev?.estimated_recovery_min || 0,
-            confidence_pct: prev?.confidence_pct ?? 0,
-            loto_procedure_id: activeOrder.loto_procedure_id || prev?.loto_procedure_id || 'E-12',
-            parts:
-              prev?.parts ??
-              activeOrder.parts_requested.map((p) => ({
-                part_number: p.part_number,
-                name: p.name ?? p.part_number,
-                quantity: p.quantity,
-                in_stock: p.available_quantity >= p.quantity,
-                available_quantity: p.available_quantity,
-                warehouse_location: p.warehouse_location ?? null,
-              })),
-            options_compared: prev?.options_compared ?? [],
-            steps: activeOrder.execution_steps.map((s) => ({
-              step: s.step,
-              instruction: s.instruction,
-              tool: s.tool ?? null,
-              torque_nm: s.torque_nm ?? null,
-              completed: Boolean(s.completed),
-            })),
-            sources: activeOrder.sources.length > 0 ? activeOrder.sources : (prev?.sources ?? []),
-            considered_sources: prev?.considered_sources ?? [],
-            draft_work_order_id: activeOrder.id,
-            requires_human_approval: prev?.requires_human_approval ?? true,
-          }))
-        }
-        if (activeOrder.sources.length > 0) {
-          setSources(activeOrder.sources)
-        }
-      } else {
-        setWorkOrder(null)
-        setIsLiveDraft(false)
-      }
-    } catch {
-      // Keep current work order bar on transient failure
     }
   }, [])
 
@@ -402,15 +352,15 @@ function App() {
       setPlan((prev) =>
         prev
           ? {
-              ...prev,
-              recommended_option: option.name,
-              estimated_recovery_min: option.estimated_recovery_min,
-              draft_work_order_id: res.work_order_id,
-              options_compared: prev.options_compared.map((opt) => ({
-                ...opt,
-                recommended: opt.name === option.name,
-              })),
-            }
+            ...prev,
+            recommended_option: option.name,
+            estimated_recovery_min: option.estimated_recovery_min,
+            draft_work_order_id: res.work_order_id,
+            options_compared: prev.options_compared.map((opt) => ({
+              ...opt,
+              recommended: opt.name === option.name,
+            })),
+          }
           : prev,
       )
       setApprovalFeedback(
