@@ -3,7 +3,8 @@
 This runbook deploys C.O.R.E. as a **single Cloud Run service (`core-app`)** serving the FastAPI API (`/api/*`), the `/api/voice` WebSocket, `/health`, and the built React SPA (`frontend/dist`) from one origin, backed by **Cloud SQL for PostgreSQL (`core-pg`)** over Cloud Run's built-in Unix socket and **Secret Manager** for credentials.
 
 > **Defaults & Safety**
-> - Service is deployed **private** (`--no-allow-unauthenticated`) by default and accessed via `gcloud run services proxy`.
+> - Service is deployed **private** (`--no-allow-unauthenticated`) by default and accessed via `gcloud run services proxy` (public link status: private, no public unauthenticated URL).
+> - Default models: ADK agent `gemini-3.5-flash-lite` (`GEMINI_MODEL`) and Live voice `gemini-3.8-live` (`GEMINI_LIVE_MODEL`). Voice cannot approve work orders (`ENABLE_VOICE_COMMIT=false`), the voice overlay supports client-side auto end-of-turn, and spoken replies are shortened by rule (`backend/app/services/voice_readback.py`).
 > - `--min-instances=1 --max-instances=1` keeps in-memory ADK and voice sessions pinned to a single warm instance.
 > - `--timeout=3600` (60 min max) and **HTTP/1.1 only** (no `--use-http2`) support long-lived `/api/voice` WebSockets.
 > - Commands that create ongoing or usage-based charges are marked **`[BILLABLE]`**.
@@ -13,7 +14,7 @@ This runbook deploys C.O.R.E. as a **single Cloud Run service (`core-app`)** ser
 
 ## 0. Set PowerShell Variables & Authenticate
 
-Run in Windows PowerShell from the repository root (`c:\MyProjects\CORE`):
+Run in Windows PowerShell from the repository root:
 
 ```powershell
 $PROJECT_ID     = "<your-gcp-project-id>"
@@ -158,7 +159,7 @@ gcloud builds submit --tag $IMAGE_URI .
 
 ## 6. Deploy the Cloud Run Service (Private by Default) `[BILLABLE]`
 
-> **`[BILLABLE]`** — `--min-instances=1` keeps 1 warm instance running continuously for in-memory ADK and voice sessions; remember to tear down after judging (Section 11).
+> **`[BILLABLE]`** — `--min-instances=1` keeps 1 warm instance running continuously for in-memory ADK and voice sessions; remember to tear down after testing (Section 11).
 > **Note:** HTTP/1.1 is left as default (do **not** pass `--use-http2`) so `/api/voice` WebSockets work cleanly.
 
 ```powershell
@@ -201,7 +202,7 @@ gcloud run jobs execute core-seed --region=$REGION --wait
 
 ## 8. Destructive Reset-to-Seed Job (`core-reset`) — **DANGER: DESTRUCTIVE** `[BILLABLE]`
 
-> **WARNING — DESTRUCTIVE OPERATION:** `core-reset` runs `python -m backend.db.reset --yes`, which **DROPS ALL TABLES** (deleting all work orders, sessions, audit events, and reservations) and re-seeds the factory dataset from scratch. Create it now if you want a clean demo reset between judging rounds, and only execute it manually when you intend to wipe the database.
+> **WARNING — DESTRUCTIVE OPERATION:** `core-reset` runs `python -m backend.db.reset --yes`, which **DROPS ALL TABLES** (deleting all work orders, sessions, audit events, and reservations) and re-seeds the factory dataset from scratch. Create it now if you want a clean demo reset between runs, and only execute it manually when you intend to wipe the database.
 
 1. Create the job (safe — does not execute yet):
 
@@ -248,7 +249,7 @@ Invoke-RestMethod http://localhost:8080/api/machines/K-402
 
 ## 10. Optional: Public Demo URL (`--allow-unauthenticated`)
 
-> **SECURITY WARNING (D15):** The approval endpoint (`POST /api/work-orders/{id}/approve`) has **no authentication**. Enabling `--allow-unauthenticated` makes the service reachable by anyone on the internet who discovers or receives the URL, meaning **anyone with the URL can approve work orders and reserve inventory**. Only enable this temporarily if judges require a direct public link, and revert or tear down immediately after judging.
+> **SECURITY WARNING (D15):** Prototype signed-cookie sign-in gates the cockpit UI and, when `AUTH_REQUIRED=true`, gates `POST /api/work-orders/{id}/approve` (`401` unauthenticated, `403` for `Lead Technician`). However, `AUTH_REQUIRED` defaults to `false`, one-tap judge access (`Enter the demo` / `POST /api/auth/judge-login`) gives full Shift Supervisor approval access in the demo, and `/api/voice/{session_id}` plus non-approve API endpoints are not auth-gated on the backend. Enabling `--allow-unauthenticated` makes the service reachable by anyone on the internet with the URL, meaning **anyone with the URL can enter the demo and approve work orders / reserve inventory**. Keep the service private (`--no-allow-unauthenticated`, accessed via `gcloud run services proxy`) unless temporary public demo access is explicitly accepted, and revoke or tear down immediately afterward.
 
 To enable public access (optional):
 
@@ -272,9 +273,9 @@ gcloud run services remove-iam-policy-binding $SERVICE_NAME `
 
 ---
 
-## 11. Teardown / Cleanup After Judging (Stop All Billing)
+## 11. Teardown / Cleanup (Stop All Billing)
 
-Run these commands after judging to delete the Cloud Run service, Cloud Run Jobs, Cloud SQL instance, Secret Manager secrets, and Artifact Registry images:
+Run these commands after testing to delete the Cloud Run service, Cloud Run Jobs, Cloud SQL instance, Secret Manager secrets, and Artifact Registry images:
 
 ```powershell
 # 1. Delete Cloud Run service (stops min-instances=1 billing immediately)

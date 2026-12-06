@@ -1,3 +1,5 @@
+> Historical planning document. See [README.md](../../README.md) for the current state.
+
 # Progress Log
 
 ## M0 - Project skeleton - 2026-12-01 00:21
@@ -157,5 +159,5 @@
   - **Voice-first cockpit UI 2.0:** Rebuilt the cockpit around a live 3-layer morphing canvas orb (`frontend/src/orbBlob.ts`, `frontend/src/components/VoiceOrb.tsx`), accessible `OverlayDialog`, scoped `VoiceOverlay` (`frontend/src/components/VoiceOverlay.tsx`, `frontend/src/voiceOverlayState.ts`), and case-file side pane (`frontend/src/components/CaseFile.tsx`).
   - **Client-side auto end-of-turn:** Added RMS speech/silence turn detection (`frontend/src/autoEndOfTurn.ts`) for tap-to-talk while preserving hold-to-talk mode.
   - **Spoken read-back shortening & escalation:** Added `backend/app/services/voice_readback.py` and `tests/test_voice_readback.py` so the first plan turn speaks a concise structured summary, normal follow-ups speak up to ~100 words cut only on whole sentence/bullet boundaries, explicit explanation or repeated questions speak the full cleaned reply, and safety/procedural steps are never truncated mid-list (`[TODO - HUMAN MAINTENANCE ENGINEER]` markers are spoken explicitly).
-  - **Prototype sign-in & one-tap judge access:** Added HMAC-SHA256 signed-cookie auth (`backend/app/routes/auth.py`, `backend/app/services/auth.py`, `tests/test_auth.py`), optional `AUTH_REQUIRED` enforcement on `POST /api/work-orders/{id}/approve`, and redesigned two-panel `LoginPage` (`frontend/src/components/LoginPage.tsx`) with live brand orb and one-tap `Enter the demo` Shift Supervisor access.
+  - **Prototype sign-in & one-tap demo access:** Added HMAC-SHA256 signed-cookie auth (`backend/app/routes/auth.py`, `backend/app/services/auth.py`, `tests/test_auth.py`), optional `AUTH_REQUIRED` enforcement on `POST /api/work-orders/{id}/approve`, and redesigned two-panel `LoginPage` (`frontend/src/components/LoginPage.tsx`) with live brand orb and one-tap `Enter the demo` access (grants full Shift Supervisor approval access in the demo). Models remain ADK `gemini-3.5-flash-lite` and Live voice `gemini-3.8-live`; voice cannot approve (`ENABLE_VOICE_COMMIT=false`); Cloud Run `core-app` remains private via `gcloud run services proxy` (no public URL); evals (`8/10`) ran locally on `gemini-3.5-flash-lite`.
 - Verification: `typecheck`, `lint`, `build` clean (`0 warnings, 0 errors`); `25/25` frontend Node unit tests across 7 files; `62` non-integration pytest tests (`65` total including 3 integration tests).

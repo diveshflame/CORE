@@ -1,3 +1,5 @@
+> Historical planning document. See [README.md](../../README.md) for the current state.
+
 # C.O.R.E. Build Plan
 
 **Project:** C.O.R.E. — Contextual Operations & Recovery Engine  
@@ -503,35 +505,4 @@ Append after each milestone; do not rewrite historical entries.
 - Tried: <three attempts, briefly>
 - Needed from human: <decision, credential, hardware, clarification>
 - Safe fallback: <how the demo can proceed without this>
-```
-
----
-
-## 11. Antigravity kickoff prompt
-
-```text
-Read AGENTS.md, docs/PROPOSAL.md, docs/BUILD_PLAN.md and docs/PROGRESS.md.
-
-M0–M7 are already implemented according to the progress log. Do not rebuild
-them. Start with M7.1 (stateful recovery workflow and hardened approval gate).
-
-Work one milestone at a time. Inspect the current repository before editing.
-Preserve existing APIs and storage logic where possible. Align the external
-tool contracts to the v4 proposal using adapters rather than needless rewrites.
-
-The agent may create DRAFT work orders only. The commit operation must not be
-registered as an ADK tool. FastAPI must validate the one-time confirmation
-token or explicit UI approval. Commit and reservations must be atomic and
-idempotent. Never weaken or bypass this boundary.
-
-Do not edit tests or evals/scenarios.json to make them pass. Run the exact Done
-command, show output, commit on the appropriate build branch, and append a
-progress entry. After three failed attempts on one blocker, write
-docs/BLOCKED.md and stop.
-
-After M7.1 passes, stop for human review before M8. Do not access, create or
-deploy Google Cloud resources or use credentials without explicit human
-direction. Verify current Google API/model details against official docs
-before implementing Live API or Agent Platform features. Keep the typed
-fallback working throughout.
 ```

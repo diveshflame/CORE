@@ -1,3 +1,5 @@
+> Historical planning document. See [README.md](../../README.md) for the current state.
+
 # C.O.R.E. — Contextual Operations & Recovery Engine
 
 > **Document status:** Updated technical proposal aligned to the submitted Team Flame C.O.R.E. v4 idea submission.  
