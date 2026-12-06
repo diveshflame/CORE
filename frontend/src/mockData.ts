@@ -1,6 +1,5 @@
 import type {
   AlarmInfo,
-  ChatMessage,
   MachineInfo,
   RecoveryPlan,
   WorkOrderInfo,
@@ -39,21 +38,6 @@ export const INITIAL_ALARM: AlarmInfo = {
     bearing_temp_c: { value: 112.0, nominal: 65.0, unit: '°C' },
   },
 }
-
-export const INITIAL_MESSAGES: ChatMessage[] = [
-  {
-    role: 'user',
-    sender: 'M. Vasquez (Lead technician)',
-    text: 'Spindle drive on CNC K-402 tripped with Alarm E-914. Bearings locked.',
-    timestamp: '2026-12-01T00:00:00Z',
-  },
-  {
-    role: 'agent',
-    sender: 'C.O.R.E.',
-    text: 'This matches past incident #8821 (spindle front ceramic bearing seizure). A fast-path SKF-7014 bearing pack (3 in stock) and SR-402 Viton seal (12 in stock) are ready at Warehouse Bay 14-B. Send a message below to run a live ADK investigation and draft a work order for approval.',
-    timestamp: '2026-12-01T00:00:04Z',
-  },
-]
 
 export const INITIAL_PLAN: RecoveryPlan = {
   machine_id: 'K-402',

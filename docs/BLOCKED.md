@@ -14,10 +14,10 @@ This file tracks unresolved blockers, open safety/security gaps, and human-owned
 
 ---
 
-## D15 — No Approver Authentication / RBAC on `/approve` — 2026-12-05
-- **What failed / gap:** `POST /api/work-orders/{id}/approve` does not authenticate the HTTP caller or verify role/session identity. `approved_by` is accepted as free text from the request body (only model/agent actor strings are rejected by backend code).
-- **Tried:** Added backend actor-string guardrails, audit logging (`UI_APPROVAL`), and atomic/idempotent commit logic (`tests/test_safety.py`, `tests/test_state_machine.py`). Full SSO/RBAC identity provider integration is out of scope for the hackathon prototype.
-- **Needed from human:** For production, put `/approve` behind authenticated SSO/OIDC + RBAC (e.g., licensed shift supervisor role). For Cloud Run demo deployment, keep the service private (`--no-allow-unauthenticated`) and use `gcloud run services proxy` as documented in `docs/DEPLOY.md` (do not expose `--allow-unauthenticated` publicly unless accepted as a temporary demo risk).
+## D15 — Enterprise SSO/RBAC & Full-API Auth Scope — 2026-12-06
+- **What is implemented vs. remaining gap:** A prototype HMAC-SHA256 signed-cookie sign-in flow (`backend/app/routes/auth.py`, `backend/app/services/auth.py`, `frontend/src/components/LoginPage.tsx`) with one-tap Judge access gates the cockpit UI and, when `AUTH_REQUIRED=true`, gates `POST /api/work-orders/{id}/approve` (`401` unauthenticated, `403` for `Lead Technician`, and binds `approved_by` to the signed session user). Remaining prototype limitations: (1) `AUTH_REQUIRED` defaults to `false` for local dev compatibility, (2) `/api/voice/{session_id}` and non-approve REST endpoints (`/api/machines`, `/api/incidents/*`, `/api/sources/*`) are not auth-gated on the backend, and (3) accounts are configured via env vars rather than an enterprise IdP.
+- **Tried:** Added signed `HttpOnly` / `SameSite=Lax` / `Secure`-on-HTTPS session cookies, role-based approval gating (`tests/test_auth.py`), backend actor-string guardrails, audit logging (`UI_APPROVAL`), and atomic/idempotent commit logic (`tests/test_safety.py`, `tests/test_state_machine.py`). Full enterprise SSO/OIDC + RBAC integration is out of scope for the hackathon prototype.
+- **Needed from human:** For production, put the entire API and WebSocket behind enterprise SSO/OIDC + RBAC (e.g., licensed shift supervisor role) and set `AUTH_REQUIRED=true` + a strong `AUTH_SECRET`. For Cloud Run demo deployment, keep the service private (`--no-allow-unauthenticated`) and use `gcloud run services proxy` as documented in `docs/DEPLOY.md`.
 - **Safe fallback:** Disclosed explicitly in `README.md`, `docs/DEPLOY.md`, and demo narration.
 
 ---
@@ -28,9 +28,13 @@ This file tracks unresolved blockers, open safety/security gaps, and human-owned
   1. **Public unauthenticated URL:** Intentionally kept private behind `gcloud run services proxy` (no `--allow-unauthenticated`, given D15).
   2. **Hosted Agent Platform retrieval:** Not implemented; `search_manuals` runs on `LocalManualRetriever` (hybrid Gemini `gemini-embedding-001` + lexical TF-IDF over `data/manuals/`).
   3. **Gemini Enterprise app / Agent Gallery surfacing:** Not implemented (access-dependent / out of scope for M9).
-  4. **Evals against deployed service:** The 10-scenario eval suite (`python -m evals.run`) was run locally, not against the deployed Cloud Run service.
+  4. **Evals against deployed service:** The 10-scenario eval suite (`python -m evals.run`) was run locally against `gemini-3.5-flash-lite`, not against the deployed Cloud Run service.
   5. **Spoken commit:** Disabled by design (`ENABLE_VOICE_COMMIT=false`; UI-only approval).
 - **Needed from human:** None required for the private Cloud Run demo; only needed if judges require a public URL (accepting D15 risk) or hosted Agent Platform / Gemini Enterprise Gallery surfacing.
 - **Safe fallback:** Present the verified private Cloud Run deployment (via `gcloud run services proxy`) or local prototype honestly, disclosing all items above.
 
 ---
+
+## M10 — Demo Video, UGC Clarification & Portal Submission — 2026-12-06
+- **What is pending:** Recording and uploading the final demo video, clarifying the 10% User Generated Content (UGC) requirement with hackathon organizers, and completing final portal submission.
+- **Needed from human:** Record/upload demo video, confirm UGC criteria with organizers, and submit before the deadline.

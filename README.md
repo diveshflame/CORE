@@ -8,7 +8,7 @@ Voice-first AI agent that helps factory technicians diagnose and recover from ma
 
 ## Overview
 
-C.O.R.E. assists technicians on the factory floor during equipment failures. Built around **Google Gemini**, the **Google Agent Development Kit (ADK)**, and the **Gemini Live API**, it listens to fault reports (push-to-talk voice or typed input), retrieves grounded equipment manuals and maintenance history, checks spare-part inventory and engineering-approved alternates, compares recovery options with source citations, and stages a **DRAFT** work order for human approval on screen.
+C.O.R.E. assists technicians on the factory floor during equipment failures. Built around **Google Gemini** (`GEMINI_MODEL`, default `gemini-3.5-flash-lite`), the **Google Agent Development Kit (ADK)**, and the **Gemini Live API** (`GEMINI_LIVE_MODEL`, default `gemini-3.8-live`), it listens to fault reports via a scoped voice overlay (tap-to-talk with client-side auto end-of-turn, hold-to-talk, or typed input), retrieves grounded equipment manuals and maintenance history, checks spare-part inventory and engineering-approved alternates, compares recovery options with source citations, speaks concise source-faithful read-back summaries (expanding automatically on explanation or repeat requests and never truncating safety steps mid-list), and stages a **DRAFT** work order for human approval on screen.
 
 **Hard safety invariant:** The AI agent may only create `DRAFT` work orders. Approving a work order and reserving spare parts happens **only** through explicit human UI approval (`POST /api/work-orders/{id}/approve`) in an atomic, idempotent PostgreSQL transaction.
 
@@ -17,13 +17,13 @@ C.O.R.E. assists technicians on the factory floor during equipment failures. Bui
 ## Architecture
 
 ```text
-Technician Input (Push-to-Talk Voice via Gemini Live / Typed Fallback)
+Technician Input (Voice Overlay via Gemini Live `gemini-3.8-live` / Typed Fallback)
         │
         ▼
-FastAPI Gateway (State Machine, Checkpoints, WebSocket /api/voice, Audit Log)
+FastAPI Gateway (State Machine, Checkpoints, WebSocket /api/voice, Read-Back Relay, Audit Log)
         │
         ▼
-Google ADK Root Agent (Gemini) ──▶ Read-Only Tools + DRAFT-Only Staging
+Google ADK Root Agent (`gemini-3.5-flash-lite`) ──▶ Read-Only Tools + DRAFT-Only Staging
   ├── Manuals & SOPs (LocalManualRetriever: Gemini embeddings + lexical fallback)
   ├── Maintenance History (PostgreSQL, simulated)
   ├── Spare-Part Inventory & Approved Alternates (PostgreSQL, simulated)
@@ -115,16 +115,16 @@ cd frontend
 npm run dev
 ```
 
-Open **http://localhost:5173** in your browser. Click **Hold to Speak (Space)** for Gemini Live push-to-talk voice or use the typed input / quick scenario presets.
+Open **http://localhost:5173** in your browser. On the sign-in screen, click **Enter the demo** for one-tap Shift Supervisor judge access (or sign in with a configured demo account such as `supervisor` / `technician`). Once in the cockpit, click the voice orb (or press Space) to open the **Voice conversation** overlay (tap-to-talk with automatic end-of-turn detection or hold-to-talk), or use the typed input / quick scenario presets.
 
 ### 6. Run Tests & Evaluations
 
 ```powershell
-# Full backend + ADK + safety + voice test suite (55 tests)
-.\backend\.venv\Scripts\python.exe -m pytest
+# Backend + ADK + safety + voice + auth test suite (62 non-integration tests; 65 total with -m integration)
+.\backend\.venv\Scripts\python.exe -m pytest -m "not integration"
 
-# Frontend WebSocket URL unit test, typecheck, lint, and production build
-node --test frontend\tests\voiceClient.test.mjs
+# Frontend Node unit tests (25 tests across 7 files), typecheck, lint, and production build
+node --test frontend\tests\voiceClient.test.mjs frontend\tests\displayState.test.mjs frontend\tests\orbState.test.mjs frontend\tests\orbBlob.test.mjs frontend\tests\toolLabels.test.mjs frontend\tests\voiceOverlayState.test.mjs frontend\tests\autoEndOfTurn.test.mjs
 cd frontend
 npm run typecheck
 npm run lint
@@ -170,11 +170,11 @@ Measured on **2026-12-06** with `python -m evals.run` against `evals/scenarios.j
 - [x] **M4** — Google ADK `LlmAgent`, structured `RecoveryPlan`, and smoke test
 - [x] **M5** — 10-scenario eval suite and runner (`evals/run.py`)
 - [x] **M6** — Dashboard API routes (`/api/machines`, `/api/incidents`, `/api/work-orders`, `/api/sources`)
-- [x] **M7** — 8-panel React + TypeScript technician dashboard
+- [x] **M7** — Voice-first React + TypeScript recovery cockpit (morphing canvas orb, scoped voice overlay, case file, compare options, approval gate, and two-panel sign-in with one-tap judge access)
 - [x] **M7.1** — 8-state workflow, PostgreSQL session checkpoints, confirmation tokens, and audit log
-- [x] **M8** — Gemini Live push-to-talk voice (`/api/voice` WebSocket) + typed fallback
+- [x] **M8** — Gemini Live voice (`/api/voice` WebSocket on `gemini-3.8-live`), client-side auto end-of-turn, speakable read-back shortening/escalation (`voice_readback.py`), and typed fallback
 - [x] **M9** — Private Cloud Run deployment (`core-app` in `asia-south1`, Cloud SQL `core-pg`, Secret Manager, `core-seed` Job, Cloud Build; verified via `gcloud run services proxy`; public URL, hosted Agent Platform retrieval, and Gemini Enterprise app / Agent Gallery not done)
-- [ ] **M10** — Submission prep (docs, secret scan, evals, and tests complete; demo video recording and portal upload pending human action)
+- [x] **M10** — Submission prep (docs, secret scan, evals, and tests complete; demo video recording and portal upload pending human action)
 
 ---
 
@@ -182,7 +182,7 @@ Measured on **2026-12-06** with `python -m evals.run` against `evals/scenarios.j
 
 1. **All factory data is simulated:** Machines (`K-402`, `K-405`, `M-201`), sensor telemetry (`84.2 A`, `8.4 mm/s`, `112 °C`), maintenance history (`#8821`, `#8765`, `#8712`, `#8640`, `#8590`), spare-part stock (`SKF-7014`, `SR-402`), suppliers, recovery estimates (`35 min`), confidence scores (`Model-estimated`), and downtime costs (`$4,200/min`) are simulated demo data in PostgreSQL and `data/manuals/`. There is no live SAP, Maximo, or plant PLC integration.
 2. **Voice cannot approve work orders (UI-only approval, D9):** Approval is strictly UI-only (`ENABLE_VOICE_COMMIT=false` by default). Spoken confirmation or approval phrases are intercepted by the backend without invoking the ADK agent or commit service, and C.O.R.E. responds that work orders must be reviewed and approved on screen. The `/api/work-orders/{id}/commit` endpoint and one-time `ConfirmationToken` verifier remain implemented and tested behind that flag.
-3. **No approver authentication / RBAC (D15):** `POST /api/work-orders/{id}/approve` does not authenticate the HTTP caller or enforce role-based access control; `approved_by` is accepted as free text (with a backend guard rejecting agent/model actor strings). For production, `/approve` must sit behind SSO/OIDC + RBAC. See [docs/DEPLOY.md](file:///c:/MyProjects/CORE/docs/DEPLOY.md) for keeping Cloud Run private behind `gcloud run services proxy`.
+3. **Prototype sign-in & D15 auth scope:** C.O.R.E. includes a prototype HMAC-SHA256 signed-cookie sign-in page (`POST /api/auth/login`, one-tap `POST /api/auth/judge-login`, `GET /api/auth/me`, `POST /api/auth/logout`) that gates the cockpit UI and sets `HttpOnly`, `SameSite=Lax`, `Secure` (over HTTPS / Cloud Run proxy headers) cookies. When `AUTH_REQUIRED=true`, `POST /api/work-orders/{id}/approve` enforces authentication (`401`) and the `Shift Supervisor` role (`403` for `Lead Technician`) and binds `approved_by` to the signed session user. By default in local development (`AUTH_REQUIRED=false`), `/approve` accepts unauthenticated calls (still rejecting agent/model actor strings), and `/api/voice/{session_id}` plus non-approve API endpoints (`/api/machines`, `/api/incidents/*`, `/api/sources/*`) are not auth-gated on the backend. For production, put the entire API and WebSocket behind enterprise SSO/OIDC + RBAC. See [docs/DEPLOY.md](file:///c:/MyProjects/CORE/docs/DEPLOY.md) for keeping Cloud Run private behind `gcloud run services proxy`.
 4. **Confirmation token expiry scope (D16):** `ConfirmationToken` expiry (`expires_at`) is enforced on `POST /api/work-orders/{id}/commit` (`SPOKEN_TOKEN`) and intentionally not enforced on `POST /api/work-orders/{id}/approve` (`UI_APPROVAL`).
 5. **TODO safety procedures (D5):** Procedures not backed by OEM source manuals — LOTO #E-12 energy restore/release, OEM inverter gate reset sequence, and 1,000 RPM test sweep duration/failure escalation — are explicitly marked `[TODO - HUMAN MAINTENANCE ENGINEER]` in `data/manuals/` rather than invented. A UI LOTO tick is a workflow gate only, not proof of physical zero-energy verification.
 6. **Local vs. deployed status:**
