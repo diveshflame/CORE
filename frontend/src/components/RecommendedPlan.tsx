@@ -155,7 +155,7 @@ export function RecommendedPlan({
           <div className="kpi-card">
             <span className="kpi-label">Projected downtime cost avoided</span>
             <span className="kpi-value mono accent-text">
-              {dollarsSaved !== null ? `$${dollarsSaved.toLocaleString()}` : '—'}
+              {dollarsSaved !== null ? `₹${dollarsSaved.toLocaleString()}` : '—'}
             </span>
             <span className="kpi-sub">
               {baselineOption && minutesSaved !== null

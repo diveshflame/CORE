@@ -36,27 +36,50 @@ export function IncidentHeader({
     <header className="incident-header">
       <div className="header-left">
         <div className="brand-block">
-          <span className="brand-dot" aria-hidden="true" />
           <div>
-            <div className="brand-title">C.O.R.E.</div>
+            <div className="brand-title">C.O.R.E</div>
             <div className="brand-sub">Contextual Operations and Recovery Engine</div>
           </div>
         </div>
 
-        <div className="header-divider" />
+        <div className="downtime-widget" aria-label="Live downtime metrics">
+          <div className="downtime-metric">
+            <span className="metric-label">Downtime</span>
+            <span className="metric-value mono danger-text">{formatClock(downtimeSeconds)}</span>
+          </div>
+          <div className="downtime-metric">
+            <span className="metric-label">Cost rate</span>
+            <span className="metric-value mono">₹{costPerMin.toLocaleString()} /min</span>
+          </div>
+          <div className="downtime-metric">
+            <span className="metric-label">Accrued loss</span>
+            <span className="metric-value mono warn-text">₹{totalLoss.toLocaleString()}</span>
+          </div>
+        </div>
+
+        <span
+          className={`conn-pill ${backendConnected ? 'conn-ok' : 'conn-off'}`}
+          title={usingMockData ? 'Simulated plant data (offline fallback)' : 'Simulated plant data'}
+        >
+          <span className="conn-indicator" />
+          {backendConnected ? 'Connected to plant systems' : 'Backend offline'}
+        </span>
+      </div>
+
+      <div className="header-right">
+        <select
+          aria-label="Select machine"
+          className="machine-select"
+          value={machine.id}
+          onChange={(e) => onSelectMachine(e.target.value)}
+        >
+          <option value="K-402">CNC K-402</option>
+          <option value="K-405">CNC K-405</option>
+          <option value="M-201">CNC Mill M-201</option>
+        </select>
 
         <div className="incident-identity">
           <div className="incident-title-row">
-            <select
-              aria-label="Select machine"
-              className="machine-select"
-              value={machine.id}
-              onChange={(e) => onSelectMachine(e.target.value)}
-            >
-              <option value="K-402">CNC K-402</option>
-              <option value="K-405">CNC K-405</option>
-              <option value="M-201">CNC Mill M-201</option>
-            </select>
             <span className="meta-pill">{machine.location}</span>
             <span className={`severity-badge severity-${severity.toLowerCase()}`}>
               {severity} {severity === 'P1' ? 'Critical' : 'Warning'}
@@ -66,41 +89,35 @@ export function IncidentHeader({
             {alarm ? `Alarm ${alarm.alarm_code} · ${alarm.title}` : machine.model}
           </div>
         </div>
-      </div>
-
-      <div className="header-right">
-        <div className="downtime-widget" aria-label="Live downtime metrics">
-          <div className="downtime-metric">
-            <span className="metric-label">Downtime</span>
-            <span className="metric-value mono danger-text">{formatClock(downtimeSeconds)}</span>
-          </div>
-          <div className="downtime-metric">
-            <span className="metric-label">Cost rate</span>
-            <span className="metric-value mono">${costPerMin.toLocaleString()} / min</span>
-          </div>
-          <div className="downtime-metric">
-            <span className="metric-label">Accrued loss</span>
-            <span className="metric-value mono warn-text">${totalLoss.toLocaleString()}</span>
-          </div>
-        </div>
-
-        <div className="status-stack">
-          <span className={`conn-pill ${backendConnected ? 'conn-ok' : 'conn-off'}`}>
-            <span className="conn-indicator" />
-            {backendConnected ? 'Connected to plant systems' : 'Backend offline'}
-          </span>
-          <span className="sim-note">
-            {usingMockData ? 'Simulated plant data (offline fallback)' : 'Simulated plant data'}
-          </span>
-        </div>
 
         {authUser && onSignOut && (
           <div className="header-user-block">
-            <span className="header-user-name" title={`${authUser.display_name} (${authUser.role})`}>
-              {authUser.display_name}
-            </span>
-            <button type="button" className="btn-secondary btn-compact" onClick={onSignOut}>
-              Sign out
+            <div className="header-user-meta">
+              <span className="header-user-name">{authUser.display_name}</span>
+              <span className="header-user-role">{authUser.role}</span>
+            </div>
+            <button
+              type="button"
+              className="btn-icon-signout"
+              onClick={onSignOut}
+              aria-label="Sign out"
+              title="Sign out"
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                <polyline points="16 17 21 12 16 7" />
+                <line x1="21" y1="12" x2="9" y2="12" />
+              </svg>
             </button>
           </div>
         )}

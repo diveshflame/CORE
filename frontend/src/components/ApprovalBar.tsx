@@ -72,42 +72,41 @@ export function ApprovalBar({
     <footer className="approval-bar" aria-label="Human approval gate">
       <div className="approval-info">
         <div className="approval-title-row">
-          <span className="approval-gate-tag">Human approval required</span>
-          <strong className="mono">{workOrder.id}</strong>
-          <span className="meta-pill">{workOrder.priority}</span>
+          <span className="approval-gate-tag">Approval details</span>
+          <span className="approval-dot" aria-hidden="true">·</span>
+          <strong className="mono approval-wo-id">{workOrder.id}</strong>
           <span className={`wo-status-badge status-${workOrder.status.toLowerCase()}`}>
             {workOrder.status.replace(/_/g, ' ')}
           </span>
           {hasOutOfStockPart && !isApproved && (
             <span className="wo-status-badge status-out_of_stock">OUT OF STOCK</span>
           )}
-          {workOrder.assignee && (
-            <span className="approval-assignee">Assignee: {workOrder.assignee}</span>
-          )}
         </div>
 
         <div className="approval-parts">
           <span className="parts-prefix">
-            {isApproved ? 'Reserved parts:' : 'Parts to reserve on approval:'}
+            {isApproved ? 'Reserved parts' : 'Parts to reserve on approval'}
           </span>
-          {workOrder.parts_requested.map((p) => {
-            const isOos = p.available_quantity < p.quantity
-            const altMeta = alternateMap.get(p.part_number.toUpperCase())
-            return (
-              <span
-                key={p.part_number}
-                className={`reserve-chip ${isOos ? 'reserve-chip-oos' : ''}`}
-              >
-                <strong className="mono">{p.part_number}</strong> (qty {p.quantity} ·{' '}
-                {isOos ? 'OUT OF STOCK' : `${p.available_quantity} avail`})
-                {altMeta && (
-                  <span className="alt-badge">
-                    Approved Alt{altMeta.approval_ref ? ` · ${altMeta.approval_ref}` : ''}
-                  </span>
-                )}
-              </span>
-            )
-          })}
+          <div className="approval-parts-chips">
+            {workOrder.parts_requested.map((p) => {
+              const isOos = p.available_quantity < p.quantity
+              const altMeta = alternateMap.get(p.part_number.toUpperCase())
+              return (
+                <span
+                  key={p.part_number}
+                  className={`reserve-chip ${isOos ? 'reserve-chip-oos' : ''}`}
+                >
+                  <strong className="mono">{p.part_number}</strong> (qty {p.quantity} ·{' '}
+                  {isOos ? 'OUT OF STOCK' : `${p.available_quantity} avail`})
+                  {altMeta && (
+                    <span className="alt-badge">
+                      Approved Alt{altMeta.approval_ref ? ` · ${altMeta.approval_ref}` : ''}
+                    </span>
+                  )}
+                </span>
+              )
+            })}
+          </div>
         </div>
 
         {hasOutOfStockPart && isDraft && (
@@ -134,14 +133,14 @@ export function ApprovalBar({
         {isPreview && (
           <div className="approval-hint">
             Nothing is booked until the agent creates a DRAFT work order and an authorized person
-            clicks Approve. Run a breakdown prompt above to generate a live DRAFT.
+            clicks Approve.
           </div>
         )}
       </div>
 
       <div className="approval-actions">
         <label className="approver-field">
-          <span>Approver</span>
+          <span>Approver:</span>
           <input
             type="text"
             value={approver}
@@ -150,30 +149,32 @@ export function ApprovalBar({
           />
         </label>
 
-        <button
-          type="button"
-          className="btn-secondary"
-          disabled={!isDraft || isSubmitting}
-          onClick={() => {
-            setConfirmDiscard(false)
-            setShowChangeModal(true)
-          }}
-        >
-          Request changes
-        </button>
+        <div className="approval-buttons-row">
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={!isDraft || isSubmitting}
+            onClick={() => {
+              setConfirmDiscard(false)
+              setShowChangeModal(true)
+            }}
+          >
+            Request changes
+          </button>
 
-        <button
-          type="button"
-          className="btn-approve"
-          disabled={!isDraft || isSubmitting || !approver.trim() || hasOutOfStockPart}
-          onClick={() => void onApprove(approver)}
-        >
-          {isApproved
-            ? 'Approved and reserved'
-            : isSubmitting
-              ? 'Processing…'
-              : 'Approve work order and reserve parts'}
-        </button>
+          <button
+            type="button"
+            className="btn-approve"
+            disabled={!isDraft || isSubmitting || !approver.trim() || hasOutOfStockPart}
+            onClick={() => void onApprove(approver)}
+          >
+            {isApproved
+              ? 'Approved'
+              : isSubmitting
+                ? 'Processing…'
+                : 'Approve work order'}
+          </button>
+        </div>
       </div>
 
       <OverlayDialog

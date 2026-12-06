@@ -36,7 +36,6 @@ export function CaseFile({
       <div className="case-file-header">
         <div className="case-file-title-row">
           <h2 className="panel-title">Case file</h2>
-          <span className="meta-pill">Simulated plant data</span>
         </div>
 
         {hasLiveWorkspace && plan ? (
@@ -45,35 +44,11 @@ export function CaseFile({
             <p className="finding-text">{plan.finding}</p>
           </div>
         ) : (
-          <div className="case-empty-intro">
-            <p className="case-empty-desc">
-              Voice-first AI recovery agent for industrial machine breakdowns. Diagnoses faults from
-              manuals, maintenance history and spare-part inventory, then stages a DRAFT work order
-              for human approval.
+          <div className="case-finding-summary case-finding-pending" aria-label="C.O.R.E. finding">
+            <span className="finding-tag">C.O.R.E. finding</span>
+            <p className="finding-text">
+              Analyzing machine history, maintenance manuals, and spare-part inventory…
             </p>
-            <div className="how-it-works-strip" aria-label="How it works">
-              <div className="how-step">
-                <span className="how-step-num">1</span>
-                <div>
-                  <strong>Report the fault</strong>
-                  <p>Tap the orb, hold Space or type a breakdown report.</p>
-                </div>
-              </div>
-              <div className="how-step">
-                <span className="how-step-num">2</span>
-                <div>
-                  <strong>Grounded ADK diagnosis</strong>
-                  <p>Searches manuals, history, stock and approved alternates.</p>
-                </div>
-              </div>
-              <div className="how-step">
-                <span className="how-step-num">3</span>
-                <div>
-                  <strong>Human approval gate</strong>
-                  <p>Review the DRAFT work order and approve on screen.</p>
-                </div>
-              </div>
-            </div>
           </div>
         )}
 

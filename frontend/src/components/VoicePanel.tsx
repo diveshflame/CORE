@@ -293,18 +293,37 @@ export function VoicePanel({
         </div>
       )}
 
-      <div className="conversation-scroll">
+      <div className={`conversation-scroll ${!hasConversation && !isSending ? 'conversation-scroll-landing' : ''}`}>
         {!hasConversation && !isSending ? (
           <div className="empty-demo-stage" aria-label="Try the demo">
             <div className="empty-demo-header">
-              <span className="try-demo-title">Try the demo</span>
+              <h1 className="try-demo-title">Try the demo</h1>
               <p className="try-demo-hint">
-                Tap the voice button beside the input or press <strong>Space</strong> to open voice
-                mode, or choose a simulated scenario below. Typed input always works.
+                Tap the voice button{' '}
+                <svg
+                  className="inline-mic-icon"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                  <line x1="12" y1="19" x2="12" y2="22" />
+                </svg>{' '}
+                beside the input or press <strong>Space</strong> to open voice mode, or choose a
+                simulated scenario below.
+                <br />
+                Typed input always works.
               </p>
             </div>
             <div className="demo-cards-grid">
-              {QUICK_PROMPTS.map((item) => (
+              {QUICK_PROMPTS.map((item, idx) => (
                 <button
                   key={item.label}
                   type="button"
@@ -317,6 +336,7 @@ export function VoicePanel({
                     })
                   }
                 >
+                  <span className="demo-card-eyebrow">DEMO - {idx + 1}</span>
                   <span className="demo-card-label">{item.label}</span>
                   <span className="demo-card-prompt">{item.prompt}</span>
                 </button>
@@ -331,9 +351,9 @@ export function VoicePanel({
                 className={`transcript-bubble ${msg.role === 'user' ? 'bubble-user' : 'bubble-agent'}`}
               >
                 <div className="bubble-meta">
-                  <span className="bubble-sender">{msg.sender}</span>
-                  <span className="bubble-role">
-                    {msg.role === 'user' ? 'Shop floor' : 'ADK agent'}
+                  {msg.role !== 'user' && <span className="agent-orb-dot" aria-hidden="true" />}
+                  <span className="bubble-sender">
+                    {msg.role === 'user' ? msg.sender : 'C.O.R.E'}
                   </span>
                 </div>
                 <MarkdownMessage text={msg.text} />
@@ -367,44 +387,8 @@ export function VoicePanel({
         </div>
       )}
 
-      <div className="conversation-composer">
-        {hasConversation && (
-          <div className="quick-prompts quick-prompts-compact" aria-label="Demo scenario presets">
-            {QUICK_PROMPTS.map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                className="chip-button"
-                disabled={isSending}
-                onClick={() =>
-                  void onSendMessage(item.prompt, {
-                    resetSession: true,
-                    machineIdOverride: item.machineId,
-                  })
-                }
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-        )}
-
+      <div className={`conversation-composer ${!hasConversation && !isSending ? 'composer-landing' : ''}`}>
         <form className="chat-form" onSubmit={(e) => void handleSubmit(e)}>
-          <button
-            ref={smallOrbBtnRef}
-            type="button"
-            className="small-orb-trigger"
-            aria-label="Start voice conversation"
-            aria-haspopup="dialog"
-            aria-expanded={voiceOverlayOpen}
-            onPointerDown={handleSmallOrbPointerDown}
-            onPointerUp={handleSmallOrbPointerUp}
-            onClick={handleSmallOrbClick}
-          >
-            <span className="small-orb-outer" aria-hidden="true" />
-            <span className="small-orb-mid" aria-hidden="true" />
-            <span className="small-orb-core" aria-hidden="true" />
-          </button>
           <input
             ref={chatInputRef}
             type="text"
@@ -415,10 +399,62 @@ export function VoicePanel({
             placeholder="Report a breakdown (e.g. CNC K-402 Alarm E-914, bearings locked)…"
             disabled={isSending}
           />
-          <button type="submit" className="btn-primary" disabled={isSending || !draft.trim()}>
-            {isSending ? 'Analyzing…' : 'Send'}
-          </button>
+          <div className="chat-form-actions">
+            <button
+              ref={smallOrbBtnRef}
+              type="button"
+              className={`voice-mic-trigger ${voiceStatus !== 'idle' ? 'voice-mic-active' : ''}`}
+              aria-label="Start voice conversation"
+              aria-haspopup="dialog"
+              aria-expanded={voiceOverlayOpen}
+              title="Tap or hold to speak (or press Space)"
+              onPointerDown={handleSmallOrbPointerDown}
+              onPointerUp={handleSmallOrbPointerUp}
+              onClick={handleSmallOrbClick}
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                <line x1="12" y1="19" x2="12" y2="22" />
+              </svg>
+            </button>
+            <button
+              type="submit"
+              className="btn-send-circle"
+              aria-label={isSending ? 'Analyzing' : 'Send message'}
+              disabled={isSending || !draft.trim()}
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <line x1="12" y1="19" x2="12" y2="5" />
+                <polyline points="5 12 12 5 19 12" />
+              </svg>
+            </button>
+          </div>
         </form>
+        <p className="composer-disclaimer">
+          Nothing is booked or reserved until C.O.R.E. stages a DRAFT work order and an authorized
+          person clicks Approve on screen.
+        </p>
       </div>
 
       {voiceOverlayOpen && (

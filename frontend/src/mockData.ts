@@ -98,7 +98,7 @@ export const INITIAL_PLAN: RecoveryPlan = {
       estimated_recovery_min: 240,
       safety_notes: 'Requires LOTO E-12 + overhead hoist rigging.',
       compatibility_notes: 'Full rebuild kit.',
-      availability_status: 'High downtime impact ($1,008,000 lost)',
+      availability_status: 'High downtime impact (₹1,008,000 lost)',
       recommended: false,
     },
   ],

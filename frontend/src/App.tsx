@@ -643,8 +643,11 @@ function App() {
     )
   }
 
+  const hasLiveWorkspace = shouldShowRecoveryWorkspace({ plan, workOrder, isLiveDraft })
+  const isWorkspaceActive = messages.length > 0 || isSending || hasLiveWorkspace
+
   return (
-    <div className="dashboard-shell">
+    <div className={`dashboard-shell ${isWorkspaceActive ? 'shell-split' : 'shell-landing'}`}>
       <IncidentHeader
         machine={machine}
         alarm={alarm}
@@ -669,7 +672,11 @@ function App() {
         </div>
       )}
 
-      <main className="dashboard-grid cockpit-grid">
+      <main
+        className={`dashboard-grid cockpit-grid ${
+          isWorkspaceActive ? 'cockpit-split' : 'cockpit-landing'
+        }`}
+      >
         <div className="col-center">
           <VoicePanel
             messages={messages}
@@ -699,55 +706,57 @@ function App() {
           />
         </div>
 
-        <div className="col-right">
-          <CaseFile
-            plan={plan}
-            sources={sources}
-            alarm={alarm}
-            downtimeCostPerMin={machine.downtime_cost_per_min}
-            isApproved={workOrder?.status === 'APPROVED'}
-            isSelectingOption={isSelectingOption}
-            hasLiveWorkspace={shouldShowRecoveryWorkspace({ plan, workOrder, isLiveDraft })}
-            onSelectOption={handleSelectOption}
-            onToggleStep={handleToggleStep}
-          />
-        </div>
-      </main>
+        {isWorkspaceActive && (
+          <div className="col-right">
+            <CaseFile
+              plan={plan}
+              sources={sources}
+              alarm={alarm}
+              downtimeCostPerMin={machine.downtime_cost_per_min}
+              isApproved={workOrder?.status === 'APPROVED'}
+              isSelectingOption={isSelectingOption}
+              hasLiveWorkspace={hasLiveWorkspace}
+              onSelectOption={handleSelectOption}
+              onToggleStep={handleToggleStep}
+            />
 
-      {shouldShowApprovalGate({ workOrder, isLiveDraft }) && workOrder ? (
-        <ApprovalBar
-          workOrder={workOrder}
-          planParts={plan?.parts ?? []}
-          defaultApprover={authUser.display_name}
-          isLiveDraft={isLiveDraft}
-          isSubmitting={isApproving}
-          isRevising={isSending && workOrder.status === 'CHANGES_REQUESTED'}
-          feedbackMessage={approvalFeedback}
-          onApprove={handleApprove}
-          onRequestChanges={handleRequestChanges}
-        />
-      ) : (
-        <footer className="approval-bar approval-bar-idle" aria-label="Human approval required">
-          <div className="approval-info">
-            <div className="approval-title-row">
-              <span className="approval-gate-tag">Human approval required</span>
-              <span className="meta-pill">Waiting for DRAFT work order</span>
-            </div>
-            <div className="approval-hint">
-              Nothing is booked or reserved until C.O.R.E. stages a DRAFT work order and an
-              authorized person clicks Approve on screen.
-            </div>
+            {shouldShowApprovalGate({ workOrder, isLiveDraft }) && workOrder ? (
+              <ApprovalBar
+                workOrder={workOrder}
+                planParts={plan?.parts ?? []}
+                defaultApprover={authUser.display_name}
+                isLiveDraft={isLiveDraft}
+                isSubmitting={isApproving}
+                isRevising={isSending && workOrder.status === 'CHANGES_REQUESTED'}
+                feedbackMessage={approvalFeedback}
+                onApprove={handleApprove}
+                onRequestChanges={handleRequestChanges}
+              />
+            ) : (
+              <footer className="approval-bar approval-bar-idle" aria-label="Human approval required">
+                <div className="approval-info">
+                  <div className="approval-title-row">
+                    <span className="approval-gate-tag">Approval details</span>
+                    <span className="meta-pill">Waiting for DRAFT work order</span>
+                  </div>
+                  <div className="approval-hint">
+                    Nothing is booked or reserved until C.O.R.E. stages a DRAFT work order and an
+                    authorized person clicks Approve on screen.
+                  </div>
+                </div>
+                <div className="approval-actions">
+                  <button type="button" className="btn-secondary" disabled>
+                    Request changes
+                  </button>
+                  <button type="button" className="btn-approve" disabled>
+                    Approve work order
+                  </button>
+                </div>
+              </footer>
+            )}
           </div>
-          <div className="approval-actions">
-            <button type="button" className="btn-secondary" disabled>
-              Request changes
-            </button>
-            <button type="button" className="btn-approve" disabled>
-              Approve work order and reserve parts
-            </button>
-          </div>
-        </footer>
-      )}
+        )}
+      </main>
     </div>
   )
 }
