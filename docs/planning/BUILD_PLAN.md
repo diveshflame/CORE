@@ -107,7 +107,7 @@ Keep these values identical in seed data, manuals, tests, evals, UI, proposal an
 | Recommended option | Option A — express bearing assembly replacement and inverter reset |
 | Illustrative recovery estimate | 35 minutes |
 | Illustrative confidence | 94% |
-| Illustrative downtime cost | $4,200/minute |
+| Illustrative downtime cost | ₹4,200/minute |
 
 The recovery estimate, confidence and downtime cost are simulated/demo assumptions, not independently validated industrial guarantees. The proposal must label simulated values clearly.
 

@@ -331,7 +331,7 @@ The dashboard represents a live CNC K-402 incident. All factory data and telemet
 - CNC K-402 · Bay 08-B
 - Spindle drive failure · P1 Critical
 - Downtime clock
-- Illustrative downtime loss: approximately $4,200/minute
+- Illustrative downtime loss: approximately ₹4,200/minute
 - Simulated plant telemetry and ERP data
 
 **Voice report**
@@ -570,7 +570,7 @@ This status is based on `docs/PROGRESS.md` as supplied on December 5, 2026. It s
 - Factory records, telemetry, inventory and CMMS/ERP operations are simulated.
 - No production SAP/Maximo or live plant integration is claimed.
 - The 35-minute recovery estimate and 94% confidence are demo values.
-- The $4,200/minute downtime figure is illustrative.
+- The ₹4,200/minute downtime figure is illustrative.
 - Gemini Enterprise app registration is a target and depends on access.
 - Voice/API model availability and protocol details must be verified against current official documentation before implementation.
 
