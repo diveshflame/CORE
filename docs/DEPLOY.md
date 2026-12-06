@@ -109,35 +109,54 @@ $ENCODED_PW   = [System.Uri]::EscapeDataString($DB_PASSWORD)
 $DATABASE_URL = "postgresql+psycopg://${DB_USER}:${ENCODED_PW}@/${DB_NAME}?host=/cloudsql/${INSTANCE_CONN}"
 ```
 
-3. Create `core-gemini-api-key` and `core-database-url` secrets **`[BILLABLE]`**:
+3. Enter the prototype auth secrets (never paste into committed files):
 
 ```powershell
-$tmpGemini = [System.IO.Path]::GetTempFileName()
-$tmpDbUrl  = [System.IO.Path]::GetTempFileName()
-try {
-  [System.IO.File]::WriteAllText($tmpGemini, $GEMINI_API_KEY, (New-Object System.Text.UTF8Encoding($false)))
-  [System.IO.File]::WriteAllText($tmpDbUrl,  $DATABASE_URL,   (New-Object System.Text.UTF8Encoding($false)))
+# Generate a strong random 32-byte hex signing key for AUTH_SECRET, or enter your own
+$AUTH_SECRET              = Read-Host "Enter AUTH_SECRET (e.g. 64-char random hex string)"
+$DEMO_SUPERVISOR_PASSWORD = Read-Host "Enter DEMO_SUPERVISOR_PASSWORD"
+$DEMO_TECHNICIAN_PASSWORD = Read-Host "Enter DEMO_TECHNICIAN_PASSWORD"
+```
 
-  gcloud secrets create core-gemini-api-key --replication-policy=automatic --data-file=$tmpGemini
-  gcloud secrets create core-database-url   --replication-policy=automatic --data-file=$tmpDbUrl
-} finally {
-  Remove-Item -Force -ErrorAction SilentlyContinue $tmpGemini, $tmpDbUrl
+4. Create `core-gemini-api-key`, `core-database-url`, `core-auth-secret`, `core-demo-supervisor-password`, and `core-demo-technician-password` secrets **`[BILLABLE]`** (skip `core-gemini-api-key` and `core-database-url` if already created in an earlier deployment):
+
+```powershell
+$secretMap = @{
+  "core-gemini-api-key"            = $GEMINI_API_KEY
+  "core-database-url"              = $DATABASE_URL
+  "core-auth-secret"               = $AUTH_SECRET
+  "core-demo-supervisor-password"  = $DEMO_SUPERVISOR_PASSWORD
+  "core-demo-technician-password"  = $DEMO_TECHNICIAN_PASSWORD
+}
+
+foreach ($entry in $secretMap.GetEnumerator()) {
+  $tmpFile = [System.IO.Path]::GetTempFileName()
+  try {
+    [System.IO.File]::WriteAllText($tmpFile, $entry.Value, (New-Object System.Text.UTF8Encoding($false)))
+    gcloud secrets create $entry.Key --replication-policy=automatic --data-file=$tmpFile
+  } finally {
+    Remove-Item -Force -ErrorAction SilentlyContinue $tmpFile
+  }
 }
 ```
 
-4. Grant the Cloud Run runtime service account access to Secret Manager and Cloud SQL:
+5. Grant the Cloud Run runtime service account access to all secrets and Cloud SQL:
 
 ```powershell
 $PROJECT_NUMBER = (gcloud projects describe $PROJECT_ID --format="value(projectNumber)").Trim()
 $RUN_SA         = "${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
 
-gcloud secrets add-iam-policy-binding core-gemini-api-key `
-  --member="serviceAccount:$RUN_SA" `
-  --role="roles/secretmanager.secretAccessor"
-
-gcloud secrets add-iam-policy-binding core-database-url `
-  --member="serviceAccount:$RUN_SA" `
-  --role="roles/secretmanager.secretAccessor"
+foreach ($secretName in @(
+  "core-gemini-api-key",
+  "core-database-url",
+  "core-auth-secret",
+  "core-demo-supervisor-password",
+  "core-demo-technician-password"
+)) {
+  gcloud secrets add-iam-policy-binding $secretName `
+    --member="serviceAccount:$RUN_SA" `
+    --role="roles/secretmanager.secretAccessor"
+}
 
 gcloud projects add-iam-policy-binding $PROJECT_ID `
   --member="serviceAccount:$RUN_SA" `
@@ -173,8 +192,8 @@ gcloud run deploy $SERVICE_NAME `
   --memory=1Gi `
   --cpu=1 `
   --add-cloudsql-instances=$INSTANCE_CONN `
-  --set-env-vars="GOOGLE_CLOUD_PROJECT=$PROJECT_ID,GOOGLE_CLOUD_LOCATION=$REGION,RETRIEVER_BACKEND=local" `
-  --set-secrets="GEMINI_API_KEY=core-gemini-api-key:latest,DATABASE_URL=core-database-url:latest"
+  --set-env-vars="GOOGLE_CLOUD_PROJECT=$PROJECT_ID,GOOGLE_CLOUD_LOCATION=$REGION,GEMINI_MODEL=gemini-3.5-flash-lite,GEMINI_LIVE_MODEL=gemini-3.8-live,GEMINI_EMBEDDING_MODEL=gemini-embedding-001,RETRIEVER_BACKEND=local,ENABLE_VOICE_COMMIT=false,AUTH_REQUIRED=true,AUTH_SESSION_TTL_SEC=28800,ENABLE_JUDGE_ONE_TAP_LOGIN=true,DEMO_SUPERVISOR_USERNAME=supervisor,DEMO_TECHNICIAN_USERNAME=technician" `
+  --set-secrets="GEMINI_API_KEY=core-gemini-api-key:latest,DATABASE_URL=core-database-url:latest,AUTH_SECRET=core-auth-secret:latest,DEMO_SUPERVISOR_PASSWORD=core-demo-supervisor-password:latest,DEMO_TECHNICIAN_PASSWORD=core-demo-technician-password:latest"
 ```
 
 ---
@@ -183,10 +202,21 @@ gcloud run deploy $SERVICE_NAME `
 
 > **`[BILLABLE]`** — Cloud Run Jobs bill only for the few seconds the seed task runs.
 
-Create and run the **idempotent** seed job (`python -m backend.db.seed`):
+Create (first time) or update (subsequent deploys) and run the **idempotent** seed job (`python -m backend.db.seed`):
 
 ```powershell
+# First time only:
 gcloud run jobs create core-seed `
+  --image=$IMAGE_URI `
+  --region=$REGION `
+  --set-cloudsql-instances=$INSTANCE_CONN `
+  --set-env-vars="GOOGLE_CLOUD_PROJECT=$PROJECT_ID,GOOGLE_CLOUD_LOCATION=$REGION" `
+  --set-secrets="DATABASE_URL=core-database-url:latest" `
+  --command="python" `
+  --args="-m,backend.db.seed"
+
+# On subsequent deploys, update the existing job to use the new image:
+gcloud run jobs update core-seed `
   --image=$IMAGE_URI `
   --region=$REGION `
   --set-cloudsql-instances=$INSTANCE_CONN `
@@ -202,12 +232,23 @@ gcloud run jobs execute core-seed --region=$REGION --wait
 
 ## 8. Destructive Reset-to-Seed Job (`core-reset`) — **DANGER: DESTRUCTIVE** `[BILLABLE]`
 
-> **WARNING — DESTRUCTIVE OPERATION:** `core-reset` runs `python -m backend.db.reset --yes`, which **DROPS ALL TABLES** (deleting all work orders, sessions, audit events, and reservations) and re-seeds the factory dataset from scratch. Create it now if you want a clean demo reset between runs, and only execute it manually when you intend to wipe the database.
+> **WARNING — DESTRUCTIVE OPERATION:** `core-reset` runs `python -m backend.db.reset --yes`, which **DROPS ALL TABLES** (deleting all work orders, sessions, audit events, and reservations) and re-seeds the factory dataset from scratch. Create/update it if you want a clean demo reset between runs, and only execute it manually when you intend to wipe the database.
 
-1. Create the job (safe — does not execute yet):
+1. Create (first time) or update (subsequent deploys) the job (safe — does not execute yet):
 
 ```powershell
+# First time only:
 gcloud run jobs create core-reset `
+  --image=$IMAGE_URI `
+  --region=$REGION `
+  --set-cloudsql-instances=$INSTANCE_CONN `
+  --set-env-vars="GOOGLE_CLOUD_PROJECT=$PROJECT_ID,GOOGLE_CLOUD_LOCATION=$REGION" `
+  --set-secrets="DATABASE_URL=core-database-url:latest" `
+  --command="python" `
+  --args="-m,backend.db.reset,--yes"
+
+# On subsequent deploys, update the existing job to use the new image:
+gcloud run jobs update core-reset `
   --image=$IMAGE_URI `
   --region=$REGION `
   --set-cloudsql-instances=$INSTANCE_CONN `
@@ -289,8 +330,11 @@ gcloud run jobs delete core-reset --region=$REGION --quiet
 gcloud sql instances delete $SQL_INSTANCE --quiet
 
 # 4. Delete Secret Manager secrets
-gcloud secrets delete core-gemini-api-key --quiet
-gcloud secrets delete core-database-url   --quiet
+gcloud secrets delete core-gemini-api-key           --quiet
+gcloud secrets delete core-database-url             --quiet
+gcloud secrets delete core-auth-secret              --quiet
+gcloud secrets delete core-demo-supervisor-password --quiet
+gcloud secrets delete core-demo-technician-password --quiet
 
 # 5. Delete Artifact Registry repository & stored container images
 gcloud artifacts repositories delete $AR_REPO --location=$REGION --quiet
