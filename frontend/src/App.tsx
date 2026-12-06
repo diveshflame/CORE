@@ -106,6 +106,7 @@ function App() {
   const [refusalCaption, setRefusalCaption] = useState<string | null>(null)
   const [readbackWarning, setReadbackWarning] = useState<string | null>(null)
   const [voiceError, setVoiceError] = useState<string | null>(null)
+  const [canRepeatAudio, setCanRepeatAudio] = useState(false)
   const voiceClientRef = useRef<VoicePttClient | null>(null)
 
   useEffect(() => {
@@ -205,6 +206,9 @@ function App() {
       },
       onError: (message) => {
         setVoiceError(message)
+      },
+      onRepeatableAudioChange: (available) => {
+        setCanRepeatAudio(available)
       },
     })
     voiceClientRef.current = client
@@ -323,7 +327,13 @@ function App() {
     }
   }, [])
 
+  const handleVoiceRepeat = useCallback(() => {
+    setVoiceError(null)
+    voiceClientRef.current?.replayLastResponse()
+  }, [])
+
   const handleSignOut = useCallback(() => {
+    voiceClientRef.current?.clearLastSpokenAudio()
     voiceClientRef.current?.disconnect()
     void logoutSession().finally(() => {
       setAuthUser(null)
@@ -675,9 +685,11 @@ function App() {
             refusalCaption={refusalCaption}
             readbackWarning={readbackWarning}
             voiceError={voiceError}
+            canRepeatAudio={canRepeatAudio}
             onVoiceStart={handleVoiceStart}
             onVoiceStop={handleVoiceStop}
             onVoiceInterrupt={handleVoiceInterrupt}
+            onVoiceRepeat={handleVoiceRepeat}
             onVoiceHoldChange={handleVoiceHoldChange}
             onVoiceDisconnect={handleVoiceDisconnect}
             onDismissVoiceError={() => setVoiceError(null)}

@@ -23,9 +23,11 @@ interface VoicePanelProps {
   refusalCaption: string | null
   readbackWarning: string | null
   voiceError: string | null
+  canRepeatAudio: boolean
   onVoiceStart: () => void
   onVoiceStop: () => void
   onVoiceInterrupt: () => void
+  onVoiceRepeat: () => void
   onVoiceHoldChange: (held: boolean) => void
   onVoiceDisconnect: () => void
   onDismissVoiceError: () => void
@@ -51,9 +53,11 @@ export function VoicePanel({
   refusalCaption,
   readbackWarning,
   voiceError,
+  canRepeatAudio,
   onVoiceStart,
   onVoiceStop,
   onVoiceInterrupt,
+  onVoiceRepeat,
   onVoiceHoldChange,
   onVoiceDisconnect,
   onDismissVoiceError,
@@ -64,31 +68,14 @@ export function VoicePanel({
   const [draft, setDraft] = useState('')
   const [showToolDetails, setShowToolDetails] = useState(false)
   const [voiceOverlayOpen, setVoiceOverlayOpen] = useState(false)
-  const [isFadingOut, setIsFadingOut] = useState(false)
   const transcriptEndRef = useRef<HTMLDivElement | null>(null)
   const smallOrbBtnRef = useRef<HTMLButtonElement | null>(null)
   const chatInputRef = useRef<HTMLInputElement | null>(null)
   const smallOrbPressRef = useRef<number | null>(null)
   const spacePressRef = useRef<number | null>(null)
-  const prevVoiceStatusRef = useRef<VoiceStatus>(voiceStatus)
-  const autoCloseFadeTimerRef = useRef<number | null>(null)
-  const autoCloseHideTimerRef = useRef<number | null>(null)
-
-  const clearAutoCloseTimers = useCallback(() => {
-    if (autoCloseFadeTimerRef.current !== null) {
-      window.clearTimeout(autoCloseFadeTimerRef.current)
-      autoCloseFadeTimerRef.current = null
-    }
-    if (autoCloseHideTimerRef.current !== null) {
-      window.clearTimeout(autoCloseHideTimerRef.current)
-      autoCloseHideTimerRef.current = null
-    }
-    setIsFadingOut(false)
-  }, [])
 
   const handleCloseVoiceOverlay = useCallback(
     (target: VoiceOverlayCloseTarget) => {
-      clearAutoCloseTimers()
       onVoiceHoldChange(false)
       const effects = getOverlayCloseEffects(voiceStatus, target)
       if (effects.stopAudio) {
@@ -109,7 +96,6 @@ export function VoicePanel({
       })
     },
     [
-      clearAutoCloseTimers,
       onVoiceHoldChange,
       voiceStatus,
       onVoiceInterrupt,
@@ -119,39 +105,7 @@ export function VoicePanel({
     ],
   )
 
-  // Item 3: Auto-close overlay ~1.5s after spoken reply finishes (keep open on error)
-  useEffect(() => {
-    const prev = prevVoiceStatusRef.current
-    prevVoiceStatusRef.current = voiceStatus
-    if (voiceOverlayOpen && prev === 'speaking' && voiceStatus === 'idle' && !voiceError) {
-      clearAutoCloseTimers()
-      autoCloseFadeTimerRef.current = window.setTimeout(() => {
-        setIsFadingOut(true)
-      }, 1250)
-      autoCloseHideTimerRef.current = window.setTimeout(() => {
-        autoCloseFadeTimerRef.current = null
-        autoCloseHideTimerRef.current = null
-        setIsFadingOut(false)
-        setVoiceOverlayOpen(false)
-        onVoiceDisconnect()
-        onClearRefusalCaption?.()
-        window.requestAnimationFrame(() => {
-          smallOrbBtnRef.current?.focus()
-        })
-      }, 1500)
-    }
-  }, [
-    voiceOverlayOpen,
-    voiceStatus,
-    voiceError,
-    clearAutoCloseTimers,
-    onVoiceDisconnect,
-    onClearRefusalCaption,
-  ])
-
-  useEffect(() => clearAutoCloseTimers, [clearAutoCloseTimers])
-
-  // Item 1 & 2: Space opens overlay AND starts listening immediately (hold = talk, release = send; tap = toggle)
+  // Space opens overlay AND starts listening immediately (hold = talk, release = send; tap = toggle)
   useEffect(() => {
     function isTypingTarget(target: EventTarget | null): boolean {
       if (!(target instanceof HTMLElement)) {
@@ -170,7 +124,6 @@ export function VoicePanel({
           return
         }
         e.preventDefault()
-        clearAutoCloseTimers()
         spacePressRef.current = Date.now()
         onVoiceHoldChange(true)
         setVoiceOverlayOpen(true)
@@ -178,7 +131,6 @@ export function VoicePanel({
         return
       }
       e.preventDefault()
-      clearAutoCloseTimers()
       if (voiceStatus === 'listening' || voiceStatus === 'connecting') {
         spacePressRef.current = null
         onVoiceHoldChange(false)
@@ -214,14 +166,12 @@ export function VoicePanel({
   }, [
     voiceOverlayOpen,
     voiceStatus,
-    clearAutoCloseTimers,
     onVoiceHoldChange,
     onVoiceStart,
     onVoiceStop,
   ])
 
   function handleSmallOrbPointerDown() {
-    clearAutoCloseTimers()
     const startedAt = Date.now()
     smallOrbPressRef.current = startedAt
     onVoiceHoldChange(true)
@@ -253,7 +203,6 @@ export function VoicePanel({
   function handleSmallOrbClick() {
     // Keyboard Enter/Space activation (pointerDown already handled mouse/touch)
     if (!voiceOverlayOpen) {
-      clearAutoCloseTimers()
       onVoiceHoldChange(false)
       setVoiceOverlayOpen(true)
       onVoiceStart()
@@ -475,7 +424,6 @@ export function VoicePanel({
       {voiceOverlayOpen && (
         <VoiceOverlay
           orbState={orbState}
-          isFadingOut={isFadingOut}
           getInputLevel={getInputLevel}
           getOutputLevel={getOutputLevel}
           activeToolName={isSending ? activeToolName : null}
@@ -485,11 +433,12 @@ export function VoicePanel({
           refusalCaption={refusalCaption}
           readbackWarning={readbackWarning}
           voiceError={voiceError}
+          canRepeatAudio={canRepeatAudio}
           onVoiceStart={onVoiceStart}
           onVoiceStop={onVoiceStop}
           onVoiceHoldChange={onVoiceHoldChange}
           onStopAudio={onVoiceInterrupt}
-          onCancelAutoClose={clearAutoCloseTimers}
+          onRepeat={onVoiceRepeat}
           onDismissVoiceError={onDismissVoiceError}
           onClose={handleCloseVoiceOverlay}
         />

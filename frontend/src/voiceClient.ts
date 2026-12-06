@@ -21,6 +21,7 @@ export interface VoiceClientCallbacks {
   onReadbackMismatch: (warning: string) => void
   onError: (message: string) => void
   onSessionReady?: (sessionId: string) => void
+  onRepeatableAudioChange?: (available: boolean) => void
 }
 
 /** Compute a normalized 0..1 RMS audio level from Float32 PCM samples (read-only visualization helper). */
@@ -118,6 +119,8 @@ export class VoicePttClient {
   private playbackAnalyserCtx: AudioContext | null = null
   private analyserBuffer: Float32Array<ArrayBuffer> | null = null
   private activePlaybackNodes = new Set<AudioBufferSourceNode>()
+  private lastSpokenChunks: Float32Array[] = []
+  private capturingNewAudioTurn = false
   private nextPlayTime = 0
   private serverAudioTurnComplete = false
   private processingTimer: number | null = null
@@ -241,6 +244,7 @@ export class VoicePttClient {
       case 'incident_update':
         this.clearTimers()
         this.serverAudioTurnComplete = false
+        this.capturingNewAudioTurn = true
         this.callbacks.onIncidentUpdate(msg as unknown as IncidentChatResponse)
         // D24: If no audio_chunk arrives shortly after answer is shown, return to idle automatically
         this.readbackWaitTimer = window.setTimeout(() => {
@@ -253,6 +257,7 @@ export class VoicePttClient {
       case 'voice_confirmation_received':
         this.clearTimers()
         this.serverAudioTurnComplete = false
+        this.capturingNewAudioTurn = true
         this.callbacks.onVoiceConfirmation(msg as unknown as VoiceConfirmationPayload)
         this.readbackWaitTimer = window.setTimeout(() => {
           this.readbackWaitTimer = null
@@ -486,7 +491,44 @@ export class VoicePttClient {
     }
   }
 
+  clearLastSpokenAudio(): void {
+    this.lastSpokenChunks = []
+    this.capturingNewAudioTurn = false
+    this.callbacks.onRepeatableAudioChange?.(false)
+  }
+
+  replayLastResponse(): boolean {
+    if (this.lastSpokenChunks.length === 0) {
+      return false
+    }
+    this.clearTimers()
+    this.flushPlayback()
+    this.primePlaybackContext()
+    this.serverAudioTurnComplete = true
+    this.callbacks.onStatusChange('speaking')
+    for (const chunk of this.lastSpokenChunks) {
+      this.enqueueFloat32Pcm24k(chunk)
+    }
+    return true
+  }
+
   private enqueuePcm24k(base64Chunk: string): void {
+    const samples = base64ToFloat32Pcm24k(base64Chunk)
+    if (samples.length === 0) {
+      return
+    }
+    if (this.capturingNewAudioTurn) {
+      this.lastSpokenChunks = []
+      this.capturingNewAudioTurn = false
+    }
+    this.lastSpokenChunks.push(samples)
+    if (this.lastSpokenChunks.length === 1) {
+      this.callbacks.onRepeatableAudioChange?.(true)
+    }
+    this.enqueueFloat32Pcm24k(samples)
+  }
+
+  private enqueueFloat32Pcm24k(samples: Float32Array): void {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
     if (!this.playbackCtx || this.playbackCtx.state === 'closed') {
       this.playbackCtx = new AudioCtx({ sampleRate: 24000 })
@@ -495,7 +537,6 @@ export class VoicePttClient {
     if (this.playbackCtx.state === 'suspended') {
       void this.playbackCtx.resume()
     }
-    const samples = base64ToFloat32Pcm24k(base64Chunk)
     if (samples.length === 0) {
       return
     }

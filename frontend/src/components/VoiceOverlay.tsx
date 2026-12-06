@@ -10,7 +10,6 @@ import { VoiceOrb } from './VoiceOrb'
 
 interface VoiceOverlayProps {
   orbState: OrbState
-  isFadingOut: boolean
   getInputLevel: () => number
   getOutputLevel: () => number
   activeToolName: string | null
@@ -20,11 +19,12 @@ interface VoiceOverlayProps {
   refusalCaption: string | null
   readbackWarning: string | null
   voiceError: string | null
+  canRepeatAudio: boolean
   onVoiceStart: () => void
   onVoiceStop: () => void
   onVoiceHoldChange: (held: boolean) => void
   onStopAudio: () => void
-  onCancelAutoClose: () => void
+  onRepeat: () => void
   onDismissVoiceError: () => void
   onClose: (target: VoiceOverlayCloseTarget) => void
 }
@@ -34,7 +34,6 @@ const FOCUSABLE_SELECTOR =
 
 export function VoiceOverlay({
   orbState,
-  isFadingOut,
   getInputLevel,
   getOutputLevel,
   activeToolName,
@@ -44,11 +43,12 @@ export function VoiceOverlay({
   refusalCaption,
   readbackWarning,
   voiceError,
+  canRepeatAudio,
   onVoiceStart,
   onVoiceStop,
   onVoiceHoldChange,
   onStopAudio,
-  onCancelAutoClose,
+  onRepeat,
   onDismissVoiceError,
   onClose,
 }: VoiceOverlayProps) {
@@ -111,7 +111,6 @@ export function VoiceOverlay({
   }, [])
 
   function handleOrbPointerDown() {
-    onCancelAutoClose()
     if (orbState === 'listening') {
       downActionRef.current = 'stop'
       pressStartRef.current = null
@@ -162,7 +161,6 @@ export function VoiceOverlay({
     if (e.detail !== 0) {
       return
     }
-    onCancelAutoClose()
     if (orbState === 'listening') {
       onVoiceStop()
     } else if (orbState === 'speaking') {
@@ -186,7 +184,7 @@ export function VoiceOverlay({
   return (
     <div
       ref={overlayRef}
-      className={`voice-overlay ${isFadingOut ? 'voice-overlay-fading' : ''}`}
+      className="voice-overlay"
       role="dialog"
       aria-modal="true"
       aria-labelledby="voice-overlay-title"
@@ -198,10 +196,25 @@ export function VoiceOverlay({
         </h2>
         <button
           type="button"
-          className="btn-secondary btn-compact"
+          className="voice-overlay-close-btn"
+          aria-label="Close voice conversation"
+          title="Close"
           onClick={() => onClose('orb')}
         >
-          Close
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M4 4L12 12M12 4L4 12"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+            />
+          </svg>
         </button>
       </div>
 
@@ -269,16 +282,31 @@ export function VoiceOverlay({
       </div>
 
       <div className="voice-overlay-actions">
-        {orbState === 'speaking' && (
-          <button type="button" className="btn-secondary" onClick={onStopAudio}>
+        {orbState === 'speaking' ? (
+          <button
+            type="button"
+            className="voice-overlay-pill-btn voice-overlay-pill-btn-accent"
+            onClick={onStopAudio}
+          >
             Stop audio
           </button>
+        ) : (
+          <button
+            type="button"
+            className="voice-overlay-pill-btn voice-overlay-pill-btn-accent"
+            disabled={!canRepeatAudio || orbState === 'listening' || orbState === 'thinking'}
+            title={canRepeatAudio ? 'Repeat last spoken response' : 'No spoken response to repeat yet'}
+            onClick={onRepeat}
+          >
+            Repeat
+          </button>
         )}
-        <button type="button" className="btn-secondary" onClick={() => onClose('input')}>
+        <button
+          type="button"
+          className="voice-overlay-pill-btn"
+          onClick={() => onClose('input')}
+        >
           Type instead
-        </button>
-        <button type="button" className="btn-secondary" onClick={() => onClose('orb')}>
-          Close
         </button>
       </div>
     </div>

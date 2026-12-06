@@ -44,7 +44,7 @@ _PROCEDURAL_RE = re.compile(
     re.IGNORECASE,
 )
 
-_NORM_WORD_RE = re.compile(r"[a-z0-9]+")
+_NORM_WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)
 
 _ABBREVIATIONS = frozenset(
     {
@@ -73,7 +73,7 @@ def _ensure_period(text: str) -> str:
     stripped = text.strip()
     if not stripped:
         return ""
-    if stripped[-1] in ".!?":
+    if stripped[-1] in ".!?।॥":
         return stripped
     return f"{stripped}."
 
@@ -97,7 +97,7 @@ def strip_markdown(text: str) -> str:
         line = " ".join(line.split()).strip()
         if not line:
             continue
-        if is_bullet or (len(lines_out) > 0 and line[-1] not in ".!?:"):
+        if is_bullet or (len(lines_out) > 0 and line[-1] not in ".!?:।॥"):
             line = _ensure_period(line)
         lines_out.append(line)
 
@@ -151,9 +151,9 @@ def split_sentences(text: str) -> list[str]:
 
     while i < length:
         ch = normalized[i]
-        if ch in ".!?":
+        if ch in ".!?।॥":
             end_punct = i + 1
-            while end_punct < length and normalized[end_punct] in ".!?":
+            while end_punct < length and normalized[end_punct] in ".!?।॥":
                 end_punct += 1
 
             is_boundary = False

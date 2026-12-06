@@ -22,7 +22,7 @@ VOICE_APPROVAL_REFUSAL_TEXT = (
     "I can't approve work orders by voice. Please review the plan and approve on the screen."
 )
 _XML_TAG_RE = re.compile(r"<[^>]+>")
-_WORD_RE = re.compile(r"[a-z0-9]+")
+_WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)
 _CRITICAL_TOKEN_RE = re.compile(r"\b(?:[a-z]+-\d+[a-z0-9-]*|\d+(?:\.\d+)?)\b", re.IGNORECASE)
 _APPROVAL_INTENT_RE = re.compile(
     r"\b(?:confirm(?:ed|ing)?|approve(?:d|ing)?|yes\s+approve|yes\s+confirm|commit)\b",
@@ -78,7 +78,8 @@ VERBATIM_RELAY_INSTRUCTION = (
     "You have NO tools and must NEVER answer questions independently, invent facts, or alter "
     "part numbers, sensor readings, LOTO steps, or work order statuses. "
     "When given text inside <READ_ALOUD>...</READ_ALOUD> tags, read ONLY that exact text aloud "
-    "clearly and concisely without adding commentary."
+    "from start to finish in the exact language of the text without stopping early, translating, "
+    "or adding commentary."
 )
 
 VoicePhase = Literal["IDLE", "LISTENING", "SPEAKING_VERBATIM"]
