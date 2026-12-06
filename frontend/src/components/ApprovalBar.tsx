@@ -5,6 +5,7 @@ import { OverlayDialog, type OverlayCloseReason } from './OverlayDialog'
 interface ApprovalBarProps {
   workOrder: WorkOrderInfo
   planParts?: RecoveryPart[]
+  defaultApprover?: string
   isLiveDraft: boolean
   isSubmitting: boolean
   isRevising?: boolean
@@ -16,6 +17,7 @@ interface ApprovalBarProps {
 export function ApprovalBar({
   workOrder,
   planParts = [],
+  defaultApprover = 'K. Nakamura (Shift Supervisor)',
   isLiveDraft,
   isSubmitting,
   isRevising = false,
@@ -23,7 +25,7 @@ export function ApprovalBar({
   onApprove,
   onRequestChanges,
 }: ApprovalBarProps) {
-  const [approver, setApprover] = useState('K. Nakamura (Shift Supervisor)')
+  const [approver, setApprover] = useState(defaultApprover)
   const [showChangeModal, setShowChangeModal] = useState(false)
   const [changeNotes, setChangeNotes] = useState('')
   const [confirmDiscard, setConfirmDiscard] = useState(false)

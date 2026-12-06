@@ -9,10 +9,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
+from backend.app.config import settings
+from backend.app.services.auth import get_optional_session_user
 
 from backend.app.services.work_order_approval import (
     approve_work_order,
@@ -191,13 +194,31 @@ def list_work_order_audit_events(work_order_id: str, db: Session = Depends(get_d
 def approve_work_order_endpoint(
     work_order_id: str,
     payload: ApproveWorkOrderRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Explicit UI human approval gate routed through the shared atomic commit service."""
+    session_user = get_optional_session_user(request)
+    if settings.auth_required:
+        if session_user is None:
+            raise HTTPException(
+                status_code=401,
+                detail="Authentication required to approve work orders.",
+            )
+        if not session_user.can_approve:
+            raise HTTPException(
+                status_code=403,
+                detail="Only a Shift Supervisor can approve work orders.",
+            )
+    effective_approver = (
+        session_user.display_name
+        if (settings.auth_required and session_user is not None)
+        else payload.approved_by
+    )
     try:
         approval_result = approve_work_order(
             work_order_id=work_order_id,
-            approved_by=payload.approved_by,
+            approved_by=effective_approver,
             token=payload.token,
             session_id=payload.session_id,
             session=db,

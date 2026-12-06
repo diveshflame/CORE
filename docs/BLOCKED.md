@@ -34,11 +34,3 @@ This file tracks unresolved blockers, open safety/security gaps, and human-owned
 - **Safe fallback:** Present the verified private Cloud Run deployment (via `gcloud run services proxy`) or local prototype honestly, disclosing all items above.
 
 ---
-
-## M10 — Human-Owned Submission Items (Demo Video & Organizer UGC Clarification) — 2026-12-06
-- **What failed / gap:**
-  1. **Demo video:** Recording, reviewing, and uploading the K-402 demo video requires human execution.
-  2. **User generated content (10% judging criterion):** Organizer definition of what counts for this 10% weight has not been confirmed in the repository.
-- **Tried:** Completed `docs/judging-checklist.md` with honest statuses and verified the full local K-402 flow and test/eval suites.
-- **Needed from human:** Confirm the UGC requirement with organizers, record and upload the demo video, and submit the portal form before the deadline.
-- **Safe fallback:** Demo script, eval table, disclosures, and reproducible <10-minute README setup are ready for recording.

@@ -1,6 +1,7 @@
 import type {
   AlarmInfo,
   ApproveResponse,
+  AuthUser,
   IncidentChatResponse,
   MachineInfo,
   SourceDetail,
@@ -14,6 +15,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   let response: Response
   try {
     response = await fetch(url, {
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
       ...init,
     })
@@ -45,6 +47,34 @@ export async function checkBackendHealth(): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+export async function fetchAuthSession(): Promise<{
+  authenticated: boolean
+  user: AuthUser | null
+  judge_one_tap_enabled: boolean
+}> {
+  return requestJson('/api/auth/me')
+}
+
+export async function loginWithPassword(
+  username: string,
+  password: string,
+): Promise<{ authenticated: boolean; user: AuthUser }> {
+  return requestJson('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ username, password }),
+  })
+}
+
+export async function loginAsJudge(): Promise<{ authenticated: boolean; user: AuthUser }> {
+  return requestJson('/api/auth/judge-login', {
+    method: 'POST',
+  })
+}
+
+export async function logoutSession(): Promise<void> {
+  await requestJson('/api/auth/logout', { method: 'POST' })
 }
 
 export async function fetchMachineContext(machineId: string): Promise<{

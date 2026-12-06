@@ -3,7 +3,9 @@ import {
   approveWorkOrder,
   BACKEND_UNREACHABLE_MESSAGE,
   checkBackendHealth,
+  fetchAuthSession,
   fetchMachineContext,
+  logoutSession,
   requestWorkOrderChanges,
   selectRecoveryOption,
   sendIncidentChat,
@@ -18,6 +20,7 @@ import {
 import { ApprovalBar } from './components/ApprovalBar'
 import { CaseFile } from './components/CaseFile'
 import { IncidentHeader } from './components/IncidentHeader'
+import { LoginPage } from './components/LoginPage'
 import { VoicePanel } from './components/VoicePanel'
 import {
   shouldShowApprovalGate,
@@ -29,6 +32,7 @@ import {
 } from './mockData'
 import type {
   AlarmInfo,
+  AuthUser,
   ChatMessage,
   MachineInfo,
   RecoveryOption,
@@ -58,6 +62,10 @@ function computeElapsedSeconds(
 }
 
 function App() {
+  const [authChecking, setAuthChecking] = useState(true)
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null)
+  const [judgeOneTapEnabled, setJudgeOneTapEnabled] = useState(true)
+
   const [backendConnected, setBackendConnected] = useState(false)
   const [usingMockData, setUsingMockData] = useState(true)
   const [incidentStartedAt, setIncidentStartedAt] = useState<string | null>(null)
@@ -290,8 +298,52 @@ function App() {
     }
   }, [])
 
+  // Check existing signed HttpOnly session cookie on load
+  useEffect(() => {
+    let cancelled = false
+    void fetchAuthSession()
+      .then((res) => {
+        if (!cancelled) {
+          setAuthUser(res.authenticated ? res.user : null)
+          setJudgeOneTapEnabled(res.judge_one_tap_enabled)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAuthUser(null)
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setAuthChecking(false)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const handleSignOut = useCallback(() => {
+    voiceClientRef.current?.disconnect()
+    void logoutSession().finally(() => {
+      setAuthUser(null)
+      setSessionId(null)
+      setMessages([])
+      setToolCalls([])
+      setSources([])
+      setPlan(null)
+      setWorkOrder(null)
+      setIsLiveDraft(false)
+      setApprovalFeedback(null)
+      setIncidentStartedAt(null)
+    })
+  }, [])
+
   // Initial hydration + periodic health polling (D3)
   useEffect(() => {
+    if (!authUser) {
+      return undefined
+    }
     let cancelled = false
 
     async function checkAndHydrate() {
@@ -319,7 +371,7 @@ function App() {
       cancelled = true
       window.clearInterval(healthTimer)
     }
-  }, [hydrateMachineAndWorkOrder])
+  }, [authUser, hydrateMachineAndWorkOrder])
 
   async function handleSelectMachine(machineId: string) {
     await hydrateMachineAndWorkOrder(machineId)
@@ -562,6 +614,25 @@ function App() {
     }
   }
 
+  if (authChecking) {
+    return (
+      <div className="login-shell">
+        <div className="login-loading" role="status">
+          Checking session…
+        </div>
+      </div>
+    )
+  }
+
+  if (!authUser) {
+    return (
+      <LoginPage
+        judgeOneTapEnabled={judgeOneTapEnabled}
+        onAuthenticated={(user) => setAuthUser(user)}
+      />
+    )
+  }
+
   return (
     <div className="dashboard-shell">
       <IncidentHeader
@@ -570,6 +641,8 @@ function App() {
         downtimeSeconds={downtimeSeconds}
         backendConnected={backendConnected}
         usingMockData={usingMockData}
+        authUser={authUser}
+        onSignOut={handleSignOut}
         onSelectMachine={(id) => void handleSelectMachine(id)}
       />
 
@@ -633,6 +706,7 @@ function App() {
         <ApprovalBar
           workOrder={workOrder}
           planParts={plan?.parts ?? []}
+          defaultApprover={authUser.display_name}
           isLiveDraft={isLiveDraft}
           isSubmitting={isApproving}
           isRevising={isSending && workOrder.status === 'CHANGES_REQUESTED'}

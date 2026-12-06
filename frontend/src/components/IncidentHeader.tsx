@@ -1,4 +1,4 @@
-import type { AlarmInfo, MachineInfo } from '../types'
+import type { AlarmInfo, AuthUser, MachineInfo } from '../types'
 
 interface IncidentHeaderProps {
   machine: MachineInfo
@@ -6,6 +6,8 @@ interface IncidentHeaderProps {
   downtimeSeconds: number
   backendConnected: boolean
   usingMockData: boolean
+  authUser?: AuthUser | null
+  onSignOut?: () => void
   onSelectMachine: (machineId: string) => void
 }
 
@@ -22,6 +24,8 @@ export function IncidentHeader({
   downtimeSeconds,
   backendConnected,
   usingMockData,
+  authUser,
+  onSignOut,
   onSelectMachine,
 }: IncidentHeaderProps) {
   const costPerMin = machine.downtime_cost_per_min
@@ -89,6 +93,17 @@ export function IncidentHeader({
             {usingMockData ? 'Simulated plant data (offline fallback)' : 'Simulated plant data'}
           </span>
         </div>
+
+        {authUser && onSignOut && (
+          <div className="header-user-block">
+            <span className="header-user-name" title={`${authUser.display_name} (${authUser.role})`}>
+              {authUser.display_name}
+            </span>
+            <button type="button" className="btn-secondary btn-compact" onClick={onSignOut}>
+              Sign out
+            </button>
+          </div>
+        )}
       </div>
     </header>
   )

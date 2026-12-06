@@ -17,7 +17,7 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 from backend.app.config import settings
-from backend.app.routes import incidents_router, voice_router, work_orders_router
+from backend.app.routes import auth_router, incidents_router, voice_router, work_orders_router
 from backend.db.session import engine, init_db
 
 
@@ -58,6 +58,7 @@ def health() -> JSONResponse:
 
 app.include_router(health_router)
 app.include_router(health_router, prefix="/api")
+app.include_router(auth_router)
 app.include_router(incidents_router)
 app.include_router(voice_router)
 app.include_router(work_orders_router)

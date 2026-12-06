@@ -19,6 +19,14 @@ class Settings(BaseSettings):
     frontend_origin: str = "http://localhost:5173"
     allowed_origins: str = ""
     static_dir: str = ""
+    auth_secret: str = ""
+    auth_required: bool = False
+    auth_session_ttl_sec: int = 28800
+    enable_judge_one_tap_login: bool = True
+    demo_supervisor_username: str = "supervisor"
+    demo_supervisor_password: str = "core-demo"
+    demo_technician_username: str = "technician"
+    demo_technician_password: str = "core-demo"
 
     model_config = SettingsConfigDict(
         env_file=(_ROOT_ENV, ".env"),

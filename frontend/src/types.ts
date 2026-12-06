@@ -1,3 +1,11 @@
+export interface AuthUser {
+  username: string
+  display_name: string
+  role: string
+  can_approve: boolean
+  auth_mode: 'password' | 'judge_one_tap'
+}
+
 export interface SensorMetric {
   value: number
   limit?: number
