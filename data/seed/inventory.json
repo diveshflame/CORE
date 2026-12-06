@@ -1,0 +1,170 @@
+[
+  {
+    "part_number": "SKF-7014",
+    "name": "Pre-Calibrated Ceramic Spindle Bearing Pack",
+    "category": "Spindle Bearing",
+    "description": "Angular-contact ceramic hybrid bearing pack for CNC K-402 front spindle cartridge.",
+    "quantity_in_stock": 3,
+    "quantity_reserved": 0,
+    "warehouse_location": "Warehouse Bay 14-B",
+    "unit_cost_usd": 1450.0,
+    "supplier_id": "SUP-SKF",
+    "lead_time_days": 5,
+    "specs": {
+      "bore_mm": 70,
+      "outer_diameter_mm": 110,
+      "max_rpm": 14000,
+      "material": "Hybrid ceramic (Si3N4)"
+    }
+  },
+  {
+    "part_number": "SR-402",
+    "name": "Viton Spindle Shaft Seal",
+    "category": "Seal",
+    "description": "High-temperature Viton lip seal paired with SKF-7014 spindle cartridge replacement.",
+    "quantity_in_stock": 12,
+    "quantity_reserved": 0,
+    "warehouse_location": "Warehouse Bay 14-B",
+    "unit_cost_usd": 85.0,
+    "supplier_id": "SUP-SKF",
+    "lead_time_days": 3,
+    "specs": {
+      "material": "Viton FKM",
+      "max_temp_c": 200
+    }
+  },
+  {
+    "part_number": "FAG-B7014-C",
+    "name": "FAG B7014-C Precision Spindle Bearing Pack",
+    "category": "Spindle Bearing",
+    "description": "Engineering-approved alternate ceramic hybrid angular-contact bearing pack compatible with SKF-7014.",
+    "quantity_in_stock": 2,
+    "quantity_reserved": 0,
+    "warehouse_location": "Warehouse Bay 14-C",
+    "unit_cost_usd": 1520.0,
+    "supplier_id": "SUP-NSK",
+    "lead_time_days": 3,
+    "specs": {
+      "bore_mm": 70,
+      "outer_diameter_mm": 110,
+      "max_rpm": 14500,
+      "material": "Hybrid ceramic (Si3N4)"
+    }
+  },
+  {
+    "part_number": "SKF-7014-HV",
+    "name": "High-Velocity Ceramic Spindle Bearing Kit",
+    "category": "Spindle Bearing",
+    "description": "Ultra-high-speed ceramic spindle bearing kit for CNC K-405 (16,000 RPM spindle). Currently out of stock.",
+    "quantity_in_stock": 0,
+    "quantity_reserved": 0,
+    "warehouse_location": "Warehouse Bay 14-B",
+    "unit_cost_usd": 1890.0,
+    "supplier_id": "SUP-SKF",
+    "lead_time_days": 5,
+    "specs": {
+      "bore_mm": 70,
+      "outer_diameter_mm": 110,
+      "max_rpm": 18000,
+      "material": "Hybrid ceramic (Si3N4)"
+    }
+  },
+  {
+    "part_number": "NSK-7014-HV",
+    "name": "NSK 7014-HV High-Velocity Ceramic Bearing Kit",
+    "category": "Spindle Bearing",
+    "description": "OEM-approved drop-in high-velocity ceramic replacement for SKF-7014-HV.",
+    "quantity_in_stock": 4,
+    "quantity_reserved": 0,
+    "warehouse_location": "Warehouse Bay 14-C",
+    "unit_cost_usd": 1840.0,
+    "supplier_id": "SUP-NSK",
+    "lead_time_days": 3,
+    "specs": {
+      "bore_mm": 70,
+      "outer_diameter_mm": 110,
+      "max_rpm": 18000,
+      "material": "Hybrid ceramic (Si3N4)"
+    }
+  },
+  {
+    "part_number": "INV-600A",
+    "name": "Spindle Inverter IGBT Gate Module",
+    "category": "Power Electronics",
+    "description": "600A inverter IGBT gate driver assembly for K-Series spindle drives. Currently out of stock.",
+    "quantity_in_stock": 0,
+    "quantity_reserved": 0,
+    "warehouse_location": "Warehouse Bay 09-A",
+    "unit_cost_usd": 3200.0,
+    "supplier_id": "SUP-ABB",
+    "lead_time_days": 7,
+    "specs": {
+      "rated_current_a": 600,
+      "voltage_v": 480
+    }
+  },
+  {
+    "part_number": "ABB-IGBT-600",
+    "name": "ABB 600A Compatible IGBT Gate Module",
+    "category": "Power Electronics",
+    "description": "Approved alternate 600A IGBT gate module qualified for K-Series spindle drives.",
+    "quantity_in_stock": 2,
+    "quantity_reserved": 0,
+    "warehouse_location": "Warehouse Bay 09-B",
+    "unit_cost_usd": 3350.0,
+    "supplier_id": "SUP-ABB",
+    "lead_time_days": 4,
+    "specs": {
+      "rated_current_a": 600,
+      "voltage_v": 480
+    }
+  },
+  {
+    "part_number": "CF-210",
+    "name": "Spindle Coolant Inline Filter",
+    "category": "Cooling",
+    "description": "10-micron inline coolant filter cartridge for K-Series spindle cooling loop.",
+    "quantity_in_stock": 18,
+    "quantity_reserved": 0,
+    "warehouse_location": "Warehouse Bay 06-A",
+    "unit_cost_usd": 45.0,
+    "supplier_id": "SUP-GATES",
+    "lead_time_days": 2,
+    "specs": {
+      "filtration_micron": 10
+    }
+  },
+  {
+    "part_number": "BLT-550",
+    "name": "X-Axis Timing Drive Belt",
+    "category": "Drive Belt",
+    "description": "Standard reinforced timing belt for M-201 X-axis servo drive. Currently out of stock.",
+    "quantity_in_stock": 0,
+    "quantity_reserved": 0,
+    "warehouse_location": "Warehouse Bay 11-A",
+    "unit_cost_usd": 120.0,
+    "supplier_id": "SUP-GATES",
+    "lead_time_days": 2,
+    "specs": {
+      "pitch_mm": 8,
+      "width_mm": 30
+    }
+  },
+  {
+    "part_number": "BLT-550-HD",
+    "name": "Heavy-Duty Kevlar X-Axis Timing Drive Belt",
+    "category": "Drive Belt",
+    "description": "Approved heavy-duty Kevlar-cord drop-in alternate for BLT-550 on M-201.",
+    "quantity_in_stock": 5,
+    "quantity_reserved": 0,
+    "warehouse_location": "Warehouse Bay 11-B",
+    "unit_cost_usd": 145.0,
+    "supplier_id": "SUP-GATES",
+    "lead_time_days": 2,
+    "specs": {
+      "pitch_mm": 8,
+      "width_mm": 30,
+      "reinforcement": "Kevlar"
+    }
+  }
+]

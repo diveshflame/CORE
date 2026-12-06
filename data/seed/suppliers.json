@@ -1,0 +1,38 @@
+[
+  {
+    "id": "SUP-SKF",
+    "name": "SKF Industrial Precision Supply",
+    "contact_email": "orders@skf-industrial.example",
+    "standard_lead_time_days": 5,
+    "expedited_lead_time_hours": 18,
+    "expedited_shipping_cost_usd": 420.0,
+    "reliability_rating": 4.8
+  },
+  {
+    "id": "SUP-NSK",
+    "name": "NSK Motion & Bearings Direct",
+    "contact_email": "dispatch@nsk-direct.example",
+    "standard_lead_time_days": 3,
+    "expedited_lead_time_hours": 12,
+    "expedited_shipping_cost_usd": 350.0,
+    "reliability_rating": 4.7
+  },
+  {
+    "id": "SUP-ABB",
+    "name": "ABB Drive & Power Components",
+    "contact_email": "spares@abb-drives.example",
+    "standard_lead_time_days": 7,
+    "expedited_lead_time_hours": 24,
+    "expedited_shipping_cost_usd": 680.0,
+    "reliability_rating": 4.6
+  },
+  {
+    "id": "SUP-GATES",
+    "name": "Gates Plant Power Transmission",
+    "contact_email": "support@gates-plant.example",
+    "standard_lead_time_days": 2,
+    "expedited_lead_time_hours": 8,
+    "expedited_shipping_cost_usd": 190.0,
+    "reliability_rating": 4.9
+  }
+]

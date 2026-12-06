@@ -1,0 +1,38 @@
+[
+  {
+    "primary_part_number": "SKF-7014-HV",
+    "alternate_part_number": "NSK-7014-HV",
+    "compatibility_notes": "OEM-approved drop-in high-velocity ceramic hybrid replacement for SKF-7014-HV. Identical 70mm bore, 110mm OD, 18,000 RPM rating.",
+    "approval_ref": "ENG-ALT-2025-14",
+    "approved_by": "R. Patel (Chief Reliability Engineer)",
+    "is_approved": true,
+    "recovery_time_delta_min": 5
+  },
+  {
+    "primary_part_number": "SKF-7014",
+    "alternate_part_number": "FAG-B7014-C",
+    "compatibility_notes": "Approved ceramic hybrid bearing pack alternate for SKF-7014. Requires 5-minute preload shim verification.",
+    "approval_ref": "ENG-ALT-2025-11",
+    "approved_by": "R. Patel (Chief Reliability Engineer)",
+    "is_approved": true,
+    "recovery_time_delta_min": 5
+  },
+  {
+    "primary_part_number": "INV-600A",
+    "alternate_part_number": "ABB-IGBT-600",
+    "compatibility_notes": "Qualified 600A IGBT gate module for K-Series spindle drives. Pin-compatible; requires PLC drive parameter confirmation.",
+    "approval_ref": "ENG-ALT-2025-09",
+    "approved_by": "S. Chen (Controls Engineering Lead)",
+    "is_approved": true,
+    "recovery_time_delta_min": 15
+  },
+  {
+    "primary_part_number": "BLT-550",
+    "alternate_part_number": "BLT-550-HD",
+    "compatibility_notes": "Approved Kevlar-reinforced heavy-duty drop-in replacement for BLT-550 with identical tooth pitch and tension spec.",
+    "approval_ref": "ENG-ALT-2025-22",
+    "approved_by": "R. Patel (Chief Reliability Engineer)",
+    "is_approved": true,
+    "recovery_time_delta_min": 0
+  }
+]
