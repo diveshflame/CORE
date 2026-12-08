@@ -130,21 +130,26 @@ class LocalManualRetriever:
         self._idf = {tok: math.log((n_docs + 1) / (freq + 1)) + 1.0 for tok, freq in df.items()}
 
     def _embed_texts(self, texts: list[str]) -> list[list[float]] | None:
-        api_key = settings.gemini_api_key.strip()
-        if not self._use_embeddings or not api_key or api_key == "your-gemini-api-key":
+        if not self._use_embeddings:
             return None
-        try:
-            from google import genai
+        api_keys = settings.gemini_api_keys
+        if not api_keys:
+            return None
+        from google import genai
 
-            client = genai.Client(api_key=api_key)
-            response = client.models.embed_content(
-                model=settings.gemini_embedding_model,
-                contents=texts,
-            )
-            vectors = [list(emb.values) for emb in (response.embeddings or [])]
-            return vectors if len(vectors) == len(texts) else None
-        except Exception:
-            return None
+        for api_key in api_keys:
+            try:
+                client = genai.Client(api_key=api_key)
+                response = client.models.embed_content(
+                    model=settings.gemini_embedding_model,
+                    contents=texts,
+                )
+                vectors = [list(emb.values) for emb in (response.embeddings or [])]
+                if len(vectors) == len(texts):
+                    return vectors
+            except Exception:
+                continue
+        return None
 
     def _ensure_chunk_embeddings(self) -> None:
         if self._embeddings_ready or self._embeddings_failed or not self._chunks:

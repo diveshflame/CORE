@@ -7,6 +7,7 @@ import os
 from typing import Any
 
 from google.adk.agents import LlmAgent
+from google.adk.models.google_llm import Gemini
 from pydantic import ValidationError
 
 from backend.app.config import settings
@@ -140,15 +141,26 @@ Follow this exact workflow on every breakdown report:
 ```
 """
 
-root_agent = LlmAgent(
-    name="core_recovery_agent",
-    model=settings.gemini_model,
-    description=(
-        "C.O.R.E. industrial breakdown recovery decision agent. Investigates manuals, "
-        "maintenance history, inventory, approved alternates, and supplier lead times "
-        "to recommend a sourced recovery plan and draft a work order for human approval."
-    ),
-    instruction=CORE_SYSTEM_INSTRUCTION,
-    tools=list(AGENT_TOOLS),
-    on_tool_error_callback=_handle_tool_error,
-)
+def build_core_agent(api_key: str | None = None) -> LlmAgent:
+    """Build the C.O.R.E. ADK root agent, optionally pinned to a specific Gemini API key."""
+    cleaned_key = (api_key or "").strip()
+    model: str | Gemini = (
+        Gemini(model=settings.gemini_model, client_kwargs={"api_key": cleaned_key})
+        if cleaned_key
+        else settings.gemini_model
+    )
+    return LlmAgent(
+        name="core_recovery_agent",
+        model=model,
+        description=(
+            "C.O.R.E. industrial breakdown recovery decision agent. Investigates manuals, "
+            "maintenance history, inventory, approved alternates, and supplier lead times "
+            "to recommend a sourced recovery plan and draft a work order for human approval."
+        ),
+        instruction=CORE_SYSTEM_INSTRUCTION,
+        tools=list(AGENT_TOOLS),
+        on_tool_error_callback=_handle_tool_error,
+    )
+
+
+root_agent = build_core_agent()

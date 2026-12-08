@@ -373,7 +373,14 @@ export function VoicePanel({
 
       {errorMessage && (
         <div className="error-banner" role="alert">
-          <span>{errorMessage}</span>
+          {errorMessage.includes('\n') ? (
+            <div>
+              <strong>{errorMessage.split('\n')[0]}</strong>
+              <div>{errorMessage.split('\n').slice(1).join('\n')}</div>
+            </div>
+          ) : (
+            <span>{errorMessage}</span>
+          )}
           {onRetryLastMessage && (
             <button
               type="button"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
@@ -14,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from backend.agents.runner import run_agent_turn_async
 from backend.agents.schemas import AgentTurnResult, RecoveryPlan, ToolCallRecord
+from backend.app.services.model_errors import classify_model_error
 from backend.app.services.work_order_approval import expected_confirmation_phrase, issue_confirmation_token
 from backend.app.services.workflow_state import (
     WorkflowState,
@@ -38,6 +40,7 @@ from backend.tools.draft_work_order import draft_work_order
 from backend.tools.retrieval import get_retriever
 
 router = APIRouter(prefix="/api", tags=["incidents"])
+logger = logging.getLogger(__name__)
 
 AgentRunnerFn = Callable[[str, str | None, str], Awaitable[AgentTurnResult]]
 
@@ -295,7 +298,25 @@ async def chat_incident(
     record.messages = messages
     db.commit()
 
-    result = await runner_fn(payload.message.strip(), sid, payload.technician)
+    try:
+        result = await runner_fn(payload.message.strip(), sid, payload.technician)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        classified = classify_model_error(exc)
+        if classified is not None:
+            logger.warning("Gemini API error during chat_incident (%s): %s", classified.code, exc)
+            headers = (
+                {"Retry-After": str(classified.retry_after_sec)}
+                if classified.retry_after_sec
+                else None
+            )
+            raise HTTPException(
+                status_code=classified.status_code,
+                detail=classified.message,
+                headers=headers,
+            ) from exc
+        raise
 
     agent_msg = ChatMessage(
         role="agent",

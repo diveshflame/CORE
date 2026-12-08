@@ -9,10 +9,11 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
-from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
 
 from backend.app.config import settings
+from backend.app.services.model_errors import classify_model_error
 from backend.app.routes.incidents import (
     AgentRunnerFn,
     ChatMessage,
@@ -52,12 +53,20 @@ def get_live_voice_adapter_factory() -> LiveAdapterFactory:
 
 
 def _classify_live_error(exc: Exception) -> tuple[str, str]:
+    if isinstance(exc, HTTPException):
+        code_map = {
+            402: "BILLING_CREDITS_DEPLETED",
+            429: "QUOTA_EXHAUSTED",
+            503: "MODEL_UNAVAILABLE",
+            502: "API_AUTH_ERROR",
+        }
+        return (code_map.get(exc.status_code, "API_ERROR"), str(exc.detail))
+
+    classified = classify_model_error(exc)
+    if classified is not None:
+        return (classified.code, classified.message)
+
     text = f"{type(exc).__name__}: {exc}".lower()
-    if any(k in text for k in ("429", "quota", "resource_exhausted", "rate limit")):
-        return (
-            "RATE_LIMIT",
-            "Gemini Live API rate limit or quota reached. Use typed input below or try again shortly.",
-        )
     if isinstance(exc, asyncio.TimeoutError) or "timeout" in text or "deadline" in text:
         return (
             "TIMEOUT",
@@ -541,16 +550,22 @@ async def _handle_finalized_ptt_turn(
     with SessionLocal() as db:
         prior_record = db.get(IncidentSession, session_id)
         prior_plan = prior_record.plan if prior_record is not None else None
-        chat_response = await chat_incident(
-            payload=ChatRequest(
-                message=final_transcript,
-                session_id=session_id,
-                machine_id=machine_id,
-                technician=technician,
-            ),
-            db=db,
-            runner_fn=runner_fn,
-        )
+        try:
+            chat_response = await chat_incident(
+                payload=ChatRequest(
+                    message=final_transcript,
+                    session_id=session_id,
+                    machine_id=machine_id,
+                    technician=technician,
+                ),
+                db=db,
+                runner_fn=runner_fn,
+            )
+        except HTTPException as exc:
+            guard.phase = "IDLE"
+            code, message = _classify_live_error(exc)
+            await websocket.send_json({"type": "error", "code": code, "message": message})
+            return
 
     draft_wo = chat_response.get("draft_work_order")
     issued_token = chat_response.get("confirmation_token")

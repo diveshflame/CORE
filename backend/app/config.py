@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     google_cloud_project: str = "core-dev-project"
     google_cloud_location: str = "us-central1"
     gemini_api_key: str = ""
+    gemini_fallback_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
     gemini_live_model: str = "gemini-3.8-live"
     enable_voice_commit: bool = False
@@ -33,6 +34,17 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @property
+    def gemini_api_keys(self) -> list[str]:
+        """Return configured non-placeholder Gemini API keys in priority order (primary, fallback)."""
+        placeholders = {"your-gemini-api-key", "your-fallback-gemini-api-key"}
+        keys: list[str] = []
+        for raw in (self.gemini_api_key, self.gemini_fallback_api_key):
+            cleaned = (raw or "").strip()
+            if cleaned and cleaned not in placeholders and cleaned not in keys:
+                keys.append(cleaned)
+        return keys
 
     @property
     def cors_origins(self) -> list[str]:

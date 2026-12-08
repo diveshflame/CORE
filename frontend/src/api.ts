@@ -23,10 +23,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     throw new Error(BACKEND_UNREACHABLE_MESSAGE)
   }
   if (!response.ok) {
-    if (response.status === 502 || response.status === 503 || response.status === 504) {
-      throw new Error(BACKEND_UNREACHABLE_MESSAGE)
-    }
-    let detail = `Request failed (${response.status})`
+    let detail: string | null = null
     try {
       const errBody = (await response.json()) as { detail?: string }
       if (errBody.detail) {
@@ -35,7 +32,13 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     } catch {
       // Ignore JSON parse errors for non-JSON error responses
     }
-    throw new Error(detail)
+    if (detail) {
+      throw new Error(detail)
+    }
+    if (response.status === 502 || response.status === 503 || response.status === 504) {
+      throw new Error(BACKEND_UNREACHABLE_MESSAGE)
+    }
+    throw new Error(`Request failed (${response.status})`)
   }
   return (await response.json()) as T
 }

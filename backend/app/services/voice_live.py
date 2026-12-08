@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import logging
 import re
 import uuid
 from collections.abc import AsyncIterator
@@ -15,7 +16,10 @@ from google import genai
 from google.genai import types
 
 from backend.app.config import settings
+from backend.app.services.model_errors import classify_model_error
 from backend.app.services.work_order_approval import _normalize_phrase, expected_confirmation_phrase
+
+logger = logging.getLogger(__name__)
 
 READBACK_MISMATCH_WARNING = "Spoken text differed from the written plan, rely on the screen"
 VOICE_APPROVAL_REFUSAL_TEXT = (
@@ -227,7 +231,12 @@ class GeminiLiveVoiceAdapter:
 
     def __init__(self, model: str | None = None, api_key: str | None = None) -> None:
         self._model = (model or settings.gemini_live_model).strip()
-        self._api_key = (api_key or settings.gemini_api_key).strip()
+        if api_key is not None and api_key.strip():
+            self._api_keys = [api_key.strip()]
+        else:
+            self._api_keys = settings.gemini_api_keys or [settings.gemini_api_key.strip()]
+        self._key_index = 0
+        self._api_key = self._api_keys[0]
         self._client = genai.Client(api_key=self._api_key)
         self._cm: Any = None
         self._session: Any = None
@@ -236,14 +245,38 @@ class GeminiLiveVoiceAdapter:
         self._speak_task: asyncio.Task[None] | None = None
         self._turn_audio_bytes: int = 0
 
-    async def __aenter__(self) -> GeminiLiveVoiceAdapter:
-        self._cm = self._client.aio.live.connect(
-            model=self._model,
-            config=build_live_connect_config(),
+    def _switch_to_fallback_key(self, exc: Exception) -> bool:
+        """Advance to the fallback Gemini API key if available and the error is a Gemini API error."""
+        if self._key_index + 1 >= len(self._api_keys):
+            return False
+        classified = classify_model_error(exc)
+        if classified is None:
+            return False
+        self._key_index += 1
+        self._api_key = self._api_keys[self._key_index]
+        self._client = genai.Client(api_key=self._api_key)
+        logger.warning(
+            "Gemini Live primary API key failed (%s); switching to fallback API key.",
+            classified.code,
         )
-        self._session = await self._cm.__aenter__()
-        self._listen_task = asyncio.create_task(self._pump_listen_session())
-        return self
+        return True
+
+    async def __aenter__(self) -> GeminiLiveVoiceAdapter:
+        while True:
+            try:
+                self._cm = self._client.aio.live.connect(
+                    model=self._model,
+                    config=build_live_connect_config(),
+                )
+                self._session = await self._cm.__aenter__()
+                self._listen_task = asyncio.create_task(self._pump_listen_session())
+                return self
+            except Exception as exc:
+                self._cm = None
+                self._session = None
+                if self._switch_to_fallback_key(exc):
+                    continue
+                raise
 
     async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
         await self.cancel_readback()
@@ -352,6 +385,9 @@ class GeminiLiveVoiceAdapter:
         except asyncio.CancelledError:
             return
         except Exception as exc:
+            if self._switch_to_fallback_key(exc):
+                await self._run_verbatim_readback(clean_text)
+                return
             await self._event_queue.put({"type": "live_error", "error": exc})
 
     async def _pump_listen_session(self) -> None:
