@@ -32,6 +32,44 @@ _APPROVAL_INTENT_RE = re.compile(
     r"\b(?:confirm(?:ed|ing)?|approve(?:d|ing)?|yes\s+approve|yes\s+confirm|commit)\b",
     re.IGNORECASE,
 )
+_NOISE_TAG_RE = re.compile(
+    r"(?:<[^>]*>|\[[^\]]*(?:noise|music|applause|laughter|silence|inaudible|background|singing|hum)[^\]]*\]"
+    r"|\([^)]*(?:noise|music|applause|laughter|silence|inaudible|background|singing|hum)[^)]*\)"
+    r"|[♪♫♩♬]+)",
+    re.IGNORECASE,
+)
+_LATIN_OR_DIGIT_RE = re.compile(r"[A-Za-z0-9]")
+
+
+def sanitize_voice_transcript(transcript: str) -> str:
+    """Strip non-speech noise/music annotations emitted by ASR under loud background sound."""
+    cleaned = _NOISE_TAG_RE.sub(" ", transcript or "")
+    return " ".join(cleaned.split()).strip()
+
+
+def is_likely_noise_hallucination(transcript: str) -> bool:
+    """Return True when a voice transcript is empty or clearly a non-English noise hallucination.
+
+    Under heavy factory noise or music, multilingual ASR often hallucinates short non-Latin
+    fragments (e.g., Arabic, Korean, Hindi, Cyrillic, CJK). Rejecting transcripts that lack
+    any recognizable Latin/alphanumeric speech prevents the downstream agent from switching
+    languages on ambient noise while preserving short English replies (e.g., 'yes', 'K-402').
+    """
+    cleaned = sanitize_voice_transcript(transcript)
+    if not cleaned:
+        return True
+
+    alpha_chars = [ch for ch in cleaned if ch.isalpha()]
+    latin_or_digits = _LATIN_OR_DIGIT_RE.findall(cleaned)
+    if not latin_or_digits:
+        return True
+
+    if alpha_chars:
+        latin_alpha = sum(1 for ch in alpha_chars if ("A" <= ch <= "Z") or ("a" <= ch <= "z"))
+        if latin_alpha / len(alpha_chars) < 0.5:
+            return True
+
+    return False
 
 
 def is_voice_approval_attempt(transcript: str, active_wo_id: str | None = None) -> bool:
@@ -89,8 +127,32 @@ VERBATIM_RELAY_INSTRUCTION = (
 VoicePhase = Literal["IDLE", "LISTENING", "SPEAKING_VERBATIM"]
 
 
-def build_live_connect_config() -> types.LiveConnectConfig:
+DEFAULT_TRANSCRIPTION_LANGUAGE_CODES = ["en-US"]
+DEFAULT_TRANSCRIPTION_VOCABULARY = [
+    "C.O.R.E.",
+    "CNC",
+    "K-402",
+    "E-914",
+    "SKF-7014",
+    "SR-402",
+    "LOTO",
+    "E-12",
+    "spindle",
+    "bearing",
+    "work order",
+]
+
+
+def build_live_connect_config(*, include_transcription_hints: bool = False) -> types.LiveConnectConfig:
     """Build a tool-less, manual-PTT Gemini Live config with input/output transcription."""
+    if include_transcription_hints:
+        input_transcription = types.AudioTranscriptionConfig(
+            language_codes=list(DEFAULT_TRANSCRIPTION_LANGUAGE_CODES),
+            custom_vocabulary=list(DEFAULT_TRANSCRIPTION_VOCABULARY),
+        )
+    else:
+        input_transcription = types.AudioTranscriptionConfig()
+
     return types.LiveConnectConfig(
         response_modalities=["AUDIO"],
         tools=[],
@@ -98,7 +160,7 @@ def build_live_connect_config() -> types.LiveConnectConfig:
             role="system",
             parts=[types.Part(text=VERBATIM_RELAY_INSTRUCTION)],
         ),
-        input_audio_transcription=types.AudioTranscriptionConfig(),
+        input_audio_transcription=input_transcription,
         output_audio_transcription=types.AudioTranscriptionConfig(),
         realtime_input_config=types.RealtimeInputConfig(
             automatic_activity_detection=types.AutomaticActivityDetection(disabled=True),
@@ -262,11 +324,12 @@ class GeminiLiveVoiceAdapter:
         return True
 
     async def __aenter__(self) -> GeminiLiveVoiceAdapter:
+        use_hints = True
         while True:
             try:
                 self._cm = self._client.aio.live.connect(
                     model=self._model,
-                    config=build_live_connect_config(),
+                    config=build_live_connect_config(include_transcription_hints=use_hints),
                 )
                 self._session = await self._cm.__aenter__()
                 self._listen_task = asyncio.create_task(self._pump_listen_session())
@@ -274,6 +337,14 @@ class GeminiLiveVoiceAdapter:
             except Exception as exc:
                 self._cm = None
                 self._session = None
+                err_text = f"{type(exc).__name__}: {exc}".lower()
+                if use_hints and ("1007" in err_text or "invalid" in err_text or "unsupported" in err_text):
+                    logger.info(
+                        "Gemini Live rejected transcription hints (%s); retrying with default AudioTranscriptionConfig.",
+                        type(exc).__name__,
+                    )
+                    use_hints = False
+                    continue
                 if self._switch_to_fallback_key(exc):
                     continue
                 raise

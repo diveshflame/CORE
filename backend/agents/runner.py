@@ -29,6 +29,7 @@ _session_service = InMemorySessionService()
 _runner = Runner(agent=root_agent, app_name=APP_NAME, session_service=_session_service)
 _fallback_runner: Runner | None = None
 _fallback_runner_key: str = ""
+_fallback_model_runners: dict[tuple[str, str], Runner] = {}
 
 
 def _get_fallback_runner() -> Runner | None:
@@ -46,6 +47,33 @@ def _get_fallback_runner() -> Runner | None:
         )
         _fallback_runner_key = fallback_key
     return _fallback_runner
+
+
+def _get_fallback_model_runners() -> list[tuple[str, Runner]]:
+    """Lazily construct ADK Runners for all models in GEMINI_FALLBACK_MODEL across configured API keys."""
+    models = settings.gemini_models
+    if len(models) < 2:
+        return []
+    keys = settings.gemini_api_keys or [""]
+    result: list[tuple[str, Runner]] = []
+    for fallback_model in models[1:]:
+        for idx, key in enumerate(keys):
+            cache_key = (fallback_model, key)
+            runner_obj = _fallback_model_runners.get(cache_key)
+            if runner_obj is None:
+                runner_obj = Runner(
+                    agent=build_core_agent(api_key=key or None, model_name=fallback_model),
+                    app_name=APP_NAME,
+                    session_service=_session_service,
+                )
+                _fallback_model_runners[cache_key] = runner_obj
+            label = (
+                f"fallback-model ({fallback_model})"
+                if idx == 0
+                else f"fallback-key+model ({fallback_model})"
+            )
+            result.append((label, runner_obj))
+    return result
 
 
 _RETRY_DELAY_RE = re.compile(r"retry in (\d+(?:\.\d+)?)s", re.IGNORECASE)
@@ -173,6 +201,7 @@ async def run_agent_turn_async(
     fallback_runner = _get_fallback_runner()
     if fallback_runner is not None:
         runners_to_try.append(("fallback", fallback_runner))
+    runners_to_try.extend(_get_fallback_model_runners())
 
     for runner_idx, (runner_label, active_runner) in enumerate(runners_to_try):
         has_next_runner = runner_idx < len(runners_to_try) - 1
@@ -267,10 +296,12 @@ async def run_agent_turn_async(
                 all_tool_calls.extend(attempt_tool_calls)
                 classified = classify_model_error(exc)
                 if has_next_runner and classified is not None:
+                    next_label = runners_to_try[runner_idx + 1][0]
                     logger.warning(
-                        "Gemini %s API key failed (%s); switching to fallback API key.",
+                        "Gemini %s failed (%s); switching to %s.",
                         runner_label,
                         classified.code,
+                        next_label,
                     )
                     break
                 if _is_transient_model_error(exc) and attempt < max_retries:

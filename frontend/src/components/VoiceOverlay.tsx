@@ -32,6 +32,19 @@ interface VoiceOverlayProps {
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
+function isUnclearSpeechError(message: string | null): boolean {
+  if (!message) {
+    return false
+  }
+  const lower = message.toLowerCase()
+  return (
+    lower.includes("didn't catch") ||
+    lower.includes('background noise') ||
+    lower.includes('no finalized speech') ||
+    lower.includes('no transcript')
+  )
+}
+
 export function VoiceOverlay({
   orbState,
   getInputLevel,
@@ -170,10 +183,13 @@ export function VoiceOverlay({
     }
   }
 
+  const unclearSpeech = isUnclearSpeechError(voiceError)
   const statusText =
     orbState === 'listening'
       ? 'Listening… tap to send'
-      : getVoiceOverlayStatusText(orbState, activeToolName)
+      : orbState === 'error' && unclearSpeech
+        ? "Didn't catch that"
+        : getVoiceOverlayStatusText(orbState, activeToolName)
   const captionText = getVoiceOverlayCaption({
     orbState,
     liveTranscript,
@@ -256,27 +272,46 @@ export function VoiceOverlay({
         )}
 
         {voiceError && (
-          <div className="voice-error-banner" role="alert">
-            <span>{voiceError}</span>
-            <div className="voice-error-actions">
-              <button
-                type="button"
-                className="btn-secondary btn-compact"
-                onClick={() => {
-                  onDismissVoiceError()
-                  onVoiceStart()
-                }}
+          <div
+            className={`voice-error-banner ${unclearSpeech ? 'voice-error-banner-unclear' : 'voice-error-banner-hard'}`}
+            role="alert"
+          >
+            <div className="voice-error-icon" aria-hidden="true">
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
               >
-                Retry
-              </button>
-              <button
-                type="button"
-                className="btn-primary btn-compact"
-                onClick={() => onClose('input')}
-              >
-                Type instead
-              </button>
+                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                <line x1="12" y1="19" x2="12" y2="22" />
+              </svg>
             </div>
+            <div className="voice-error-copy">
+              <div className="voice-error-title">
+                {unclearSpeech ? "Didn't catch that" : 'Voice connection issue'}
+              </div>
+              <div className="voice-error-detail">
+                {unclearSpeech && voiceError.toLowerCase().startsWith("didn't catch")
+                  ? 'Tap the orb or Try again and speak clearly close to the mic.'
+                  : voiceError}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="voice-retry-btn"
+              onClick={() => {
+                onDismissVoiceError()
+                onVoiceStart()
+              }}
+            >
+              Try again
+            </button>
           </div>
         )}
       </div>

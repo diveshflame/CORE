@@ -6,10 +6,14 @@ import {
   buildBlobPoints,
   getOrbMotionTargets,
 } from '../orbBlob'
+import type { ThemeMode } from '../theme'
 import type { AuthUser } from '../types'
+import { ThemeToggle } from './ThemeToggle'
 
 interface LoginPageProps {
   judgeOneTapEnabled: boolean
+  theme?: ThemeMode
+  onToggleTheme?: () => void
   onAuthenticated: (user: AuthUser) => void
 }
 
@@ -165,7 +169,12 @@ function BrandOrbCanvas() {
   )
 }
 
-export function LoginPage({ judgeOneTapEnabled, onAuthenticated }: LoginPageProps) {
+export function LoginPage({
+  judgeOneTapEnabled,
+  theme = 'dark',
+  onToggleTheme,
+  onAuthenticated,
+}: LoginPageProps) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -245,6 +254,9 @@ export function LoginPage({ judgeOneTapEnabled, onAuthenticated }: LoginPageProp
 
   return (
     <div className="login-shell">
+      {onToggleTheme && (
+        <ThemeToggle theme={theme} onToggle={onToggleTheme} className="login-theme-toggle" />
+      )}
       <div className="login-split-card">
         <aside className="login-brand-panel" aria-label="About C.O.R.E.">
           <div className="login-brand-hero">

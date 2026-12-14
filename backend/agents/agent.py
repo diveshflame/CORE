@@ -47,6 +47,11 @@ CORE_SYSTEM_INSTRUCTION = """You are C.O.R.E. (Contextual Operations & Recovery 
 
 Your mission: move a technician from machine breakdown to an evidence-backed recovery decision quickly and safely. You are a decision-support agent — NOT a generic chatbot.
 
+LANGUAGE & NOISY AUDIO RULE:
+- Always respond in English unless the technician explicitly asks to switch to another language in clear, complete speech.
+- Never switch languages because of isolated foreign words, phonetic noise, or garbled voice transcription artifacts.
+- If a message is unintelligible, garbled, or appears to be background noise/music fragments with no clear machine, alarm, or maintenance question, do NOT call any tools — briefly reply in English asking the technician to repeat the machine ID, alarm code, or question.
+
 Follow this exact workflow on every breakdown report:
 
 1. IDENTIFY MACHINE & ALARM CODE:
@@ -141,13 +146,17 @@ Follow this exact workflow on every breakdown report:
 ```
 """
 
-def build_core_agent(api_key: str | None = None) -> LlmAgent:
-    """Build the C.O.R.E. ADK root agent, optionally pinned to a specific Gemini API key."""
+def build_core_agent(
+    api_key: str | None = None,
+    model_name: str | None = None,
+) -> LlmAgent:
+    """Build the C.O.R.E. ADK root agent, optionally pinned to a specific Gemini API key and/or model."""
+    target_model = (model_name or settings.gemini_model).strip()
     cleaned_key = (api_key or "").strip()
     model: str | Gemini = (
-        Gemini(model=settings.gemini_model, client_kwargs={"api_key": cleaned_key})
+        Gemini(model=target_model, client_kwargs={"api_key": cleaned_key})
         if cleaned_key
-        else settings.gemini_model
+        else target_model
     )
     return LlmAgent(
         name="core_recovery_agent",

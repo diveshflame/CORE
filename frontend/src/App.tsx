@@ -30,6 +30,14 @@ import {
   INITIAL_ALARM,
   INITIAL_MACHINE,
 } from './mockData'
+import {
+  applyThemeMode,
+  getSystemTheme,
+  hasStoredTheme,
+  readStoredTheme,
+  toggleThemeMode,
+  type ThemeMode,
+} from './theme'
 import type {
   AlarmInfo,
   AuthUser,
@@ -62,7 +70,36 @@ function computeElapsedSeconds(
 }
 
 function App() {
+  const [theme, setTheme] = useState<ThemeMode>(() => readStoredTheme())
   const [authChecking, setAuthChecking] = useState(true)
+
+  useEffect(() => {
+    applyThemeMode(theme)
+  }, [theme])
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return undefined
+    }
+    const mq = window.matchMedia('(prefers-color-scheme: light)')
+    const handleSystemChange = () => {
+      if (!hasStoredTheme()) {
+        setTheme(getSystemTheme())
+      }
+    }
+    mq.addEventListener?.('change', handleSystemChange)
+    return () => {
+      mq.removeEventListener?.('change', handleSystemChange)
+    }
+  }, [])
+
+  const handleToggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next = toggleThemeMode(prev)
+      applyThemeMode(next, true)
+      return next
+    })
+  }, [])
   const [authUser, setAuthUser] = useState<AuthUser | null>(null)
   const [judgeOneTapEnabled, setJudgeOneTapEnabled] = useState(true)
 
@@ -638,6 +675,8 @@ function App() {
     return (
       <LoginPage
         judgeOneTapEnabled={judgeOneTapEnabled}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
         onAuthenticated={(user) => setAuthUser(user)}
       />
     )
@@ -655,6 +694,8 @@ function App() {
         backendConnected={backendConnected}
         usingMockData={usingMockData}
         authUser={authUser}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
         onSignOut={handleSignOut}
         onSelectMachine={(id) => void handleSelectMachine(id)}
       />

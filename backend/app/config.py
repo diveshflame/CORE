@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_fallback_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_fallback_model: str = ""
     gemini_live_model: str = "gemini-3.8-live"
     enable_voice_commit: bool = False
     gemini_embedding_model: str = "gemini-embedding-001"
@@ -45,6 +46,19 @@ class Settings(BaseSettings):
             if cleaned and cleaned not in placeholders and cleaned not in keys:
                 keys.append(cleaned)
         return keys
+
+    @property
+    def gemini_models(self) -> list[str]:
+        """Return configured Gemini models in priority order (primary, then comma-separated fallbacks)."""
+        models: list[str] = []
+        primary = (self.gemini_model or "").strip()
+        if primary:
+            models.append(primary)
+        for raw in (self.gemini_fallback_model or "").split(","):
+            cleaned = raw.strip()
+            if cleaned and cleaned not in models:
+                models.append(cleaned)
+        return models
 
     @property
     def cors_origins(self) -> list[str]:

@@ -29,8 +29,10 @@ from backend.app.services.voice_live import (
     LiveVoiceAdapter,
     VoiceTurnGuard,
     create_live_voice_adapter,
+    is_likely_noise_hallucination,
     is_voice_approval_attempt,
     readback_matches,
+    sanitize_voice_transcript,
 )
 from backend.app.services.voice_readback import build_readback_text
 from backend.app.services.work_order_approval import (
@@ -307,9 +309,10 @@ async def voice_session_ws(
                             raise live_error_box[0]
 
                         has_explicit_final = bool(turn_transcript_parts) and turn_has_final_input
-                        candidate_transcript = " ".join(
+                        raw_candidate = " ".join(
                             turn_transcript_parts if has_explicit_final else accumulated_input_parts
                         ).strip()
+                        candidate_transcript = sanitize_voice_transcript(raw_candidate)
 
                         if not candidate_transcript:
                             guard.phase = "IDLE"
@@ -318,6 +321,17 @@ async def voice_session_ws(
                                     "type": "error",
                                     "code": "NO_TRANSCRIPT",
                                     "message": "No finalized speech transcript detected. Hold Space to try again or use typed input.",
+                                }
+                            )
+                            continue
+
+                        if is_likely_noise_hallucination(candidate_transcript):
+                            guard.phase = "IDLE"
+                            await websocket.send_json(
+                                {
+                                    "type": "error",
+                                    "code": "NOISY_AUDIO",
+                                    "message": "Too much background noise to understand clearly. Hold Space and speak closer to the mic, or use typed input.",
                                 }
                             )
                             continue

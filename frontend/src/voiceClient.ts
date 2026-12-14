@@ -112,6 +112,10 @@ export class VoicePttClient {
   private mediaStream: MediaStream | null = null
   private processorNode: ScriptProcessorNode | null = null
   private sourceNode: MediaStreamAudioSourceNode | null = null
+  private highpassNode: BiquadFilterNode | null = null
+  private lowpassNode: BiquadFilterNode | null = null
+  private silentGainNode: GainNode | null = null
+  private denoiserHandle: { node: AudioNode; destroy: () => void } | null = null
 
   private playbackCtx: AudioContext | null = null
   // Read-only level tap for the voice orb (fan-out branch, never routed to the speakers)
@@ -332,6 +336,7 @@ export class VoicePttClient {
           channelCount: 1,
           echoCancellation: true,
           noiseSuppression: true,
+          autoGainControl: true,
         },
       })
     } catch {
@@ -363,7 +368,13 @@ export class VoicePttClient {
 
     this.mediaStream = stream
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
-    const ctx = new AudioCtx()
+    // Request 48 kHz so GTCRN / RNNoise neural denoiser worklets run at their native rate
+    let ctx: AudioContext
+    try {
+      ctx = new AudioCtx({ sampleRate: 48000 })
+    } catch {
+      ctx = new AudioCtx()
+    }
     if (ctx.state === 'suspended') {
       void ctx.resume().catch(() => {
         // Ignore autoplay resume rejection
@@ -376,8 +387,42 @@ export class VoicePttClient {
     }
     this.captureCtx = ctx
     const source = ctx.createMediaStreamSource(stream)
+    const highpass = ctx.createBiquadFilter()
+    highpass.type = 'highpass'
+    highpass.frequency.value = 100
+    highpass.Q.value = 0.7
+
+    const lowpass = ctx.createBiquadFilter()
+    lowpass.type = 'lowpass'
+    lowpass.frequency.value = 4200
+    lowpass.Q.value = 0.7
+
+    const silentGain = ctx.createGain()
+    silentGain.gain.value = 0
+
+    // Load real-time neural speech enhancement (GTCRN / RNNoise) before starting the turn
+    let denoiser: { node: AudioNode; destroy: () => void } | null = null
+    try {
+      const mod = await import('./audioDenoiser')
+      denoiser = await mod.createNeuralDenoiserNode(ctx)
+    } catch {
+      denoiser = null
+    }
+
+    if (!this.isHolding || !this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      denoiser?.destroy()
+      stream.getTracks().forEach((t) => t.stop())
+      void ctx.close()
+      this.captureCtx = null
+      return
+    }
+
     const processor = ctx.createScriptProcessor(4096, 1, 1)
     this.sourceNode = source
+    this.highpassNode = highpass
+    this.lowpassNode = lowpass
+    this.silentGainNode = silentGain
+    this.denoiserHandle = denoiser
     this.processorNode = processor
 
     this.turnStarted = true
@@ -395,8 +440,17 @@ export class VoicePttClient {
       this.ws.send(JSON.stringify({ type: 'audio_chunk', data: b64 }))
     }
 
-    source.connect(processor)
-    processor.connect(ctx.destination)
+    // Audio chain: Mic -> HighPass (100Hz) -> Neural Denoiser (GTCRN/RNNoise) -> LowPass (4.2kHz) -> Processor -> SilentGain -> Destination
+    source.connect(highpass)
+    if (denoiser) {
+      highpass.connect(denoiser.node)
+      denoiser.node.connect(lowpass)
+    } else {
+      highpass.connect(lowpass)
+    }
+    lowpass.connect(processor)
+    processor.connect(silentGain)
+    silentGain.connect(ctx.destination)
   }
 
   stopPushToTalk(): void {
@@ -476,6 +530,22 @@ export class VoicePttClient {
       this.processorNode.disconnect()
       this.processorNode.onaudioprocess = null
       this.processorNode = null
+    }
+    if (this.denoiserHandle) {
+      this.denoiserHandle.destroy()
+      this.denoiserHandle = null
+    }
+    if (this.highpassNode) {
+      this.highpassNode.disconnect()
+      this.highpassNode = null
+    }
+    if (this.lowpassNode) {
+      this.lowpassNode.disconnect()
+      this.lowpassNode = null
+    }
+    if (this.silentGainNode) {
+      this.silentGainNode.disconnect()
+      this.silentGainNode = null
     }
     if (this.sourceNode) {
       this.sourceNode.disconnect()

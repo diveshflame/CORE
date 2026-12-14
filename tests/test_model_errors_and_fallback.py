@@ -159,6 +159,7 @@ def test_runner_fails_fast_on_402_without_fallback(monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr(agent_runner, "_runner", primary)
     monkeypatch.setattr(agent_runner, "_get_fallback_runner", lambda: None)
+    monkeypatch.setattr(agent_runner, "_get_fallback_model_runners", lambda: [])
     monkeypatch.setattr(agent_runner.asyncio, "sleep", _fake_sleep)
 
     with pytest.raises(_FakeModelError):
@@ -178,6 +179,7 @@ def test_runner_switches_to_fallback_key_when_primary_fails(monkeypatch: pytest.
 
     monkeypatch.setattr(agent_runner, "_runner", primary)
     monkeypatch.setattr(agent_runner, "_get_fallback_runner", lambda: fallback)
+    monkeypatch.setattr(agent_runner, "_get_fallback_model_runners", lambda: [])
     monkeypatch.setattr(agent_runner.asyncio, "sleep", _fake_sleep)
 
     result = asyncio.run(agent_runner.run_agent_turn_async("K-402 alarm E-914", max_retries=3))
@@ -197,6 +199,7 @@ def test_runner_raises_when_both_primary_and_fallback_fail(monkeypatch: pytest.M
 
     monkeypatch.setattr(agent_runner, "_runner", primary)
     monkeypatch.setattr(agent_runner, "_get_fallback_runner", lambda: fallback)
+    monkeypatch.setattr(agent_runner, "_get_fallback_model_runners", lambda: [])
     monkeypatch.setattr(agent_runner.asyncio, "sleep", _fake_sleep)
 
     with pytest.raises(_FakeModelError) as exc_info:
@@ -291,3 +294,59 @@ def test_voice_endpoint_surfaces_human_readable_quota_and_billing_errors() -> No
                 if rec is not None:
                     db.delete(rec)
             db.commit()
+
+
+
+def test_settings_gemini_models_order_and_dedup() -> None:
+    cfg = Settings(
+        _env_file=None,
+        gemini_model="gemini-3.5-flash-lite",
+        gemini_fallback_model="gemini-2.5-flash, gemini-2.5-flash-lite",
+    )
+    assert cfg.gemini_models == ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+
+    same = Settings(
+        _env_file=None,
+        gemini_model="gemini-3.5-flash-lite",
+        gemini_fallback_model="gemini-3.5-flash-lite, gemini-2.5-flash, gemini-2.5-flash",
+    )
+    assert same.gemini_models == ["gemini-3.5-flash-lite", "gemini-2.5-flash"]
+
+    empty = Settings(
+        _env_file=None,
+        gemini_model="gemini-3.5-flash-lite",
+        gemini_fallback_model=" , ",
+    )
+    assert empty.gemini_models == ["gemini-3.5-flash-lite"]
+
+
+def test_runner_switches_to_fallback_model_on_503_overload(monkeypatch: pytest.MonkeyPatch) -> None:
+    primary = _FakeRunner(error=_FakeModelError("503 UNAVAILABLE: high demand", code=503))
+    fallback_key = _FakeRunner(error=_FakeModelError("503 UNAVAILABLE: high demand", code=503))
+    flash_tier = _FakeRunner(error=_FakeModelError("503 UNAVAILABLE: high demand", code=503))
+    final_fallback = _FakeRunner(reply="Final fallback model succeeded for CNC K-402.")
+    sleep_calls: list[float] = []
+
+    async def _fake_sleep(sec: float) -> None:
+        sleep_calls.append(sec)
+
+    monkeypatch.setattr(agent_runner, "_runner", primary)
+    monkeypatch.setattr(agent_runner, "_get_fallback_runner", lambda: fallback_key)
+    monkeypatch.setattr(
+        agent_runner,
+        "_get_fallback_model_runners",
+        lambda: [
+            ("fallback-model (gemini-3.5-flash-lite)", flash_tier),
+            ("fallback-model (gemini-2.5-flash)", final_fallback),
+        ],
+    )
+    monkeypatch.setattr(agent_runner.asyncio, "sleep", _fake_sleep)
+
+    result = asyncio.run(agent_runner.run_agent_turn_async("K-402 alarm E-914", max_retries=3))
+
+    assert primary.calls == 1
+    assert fallback_key.calls == 1
+    assert flash_tier.calls == 1
+    assert final_fallback.calls == 1
+    assert sleep_calls == []
+    assert result.reply == "Final fallback model succeeded for CNC K-402."

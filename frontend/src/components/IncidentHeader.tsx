@@ -1,4 +1,6 @@
+import type { ThemeMode } from '../theme'
 import type { AlarmInfo, AuthUser, MachineInfo } from '../types'
+import { ThemeToggle } from './ThemeToggle'
 
 interface IncidentHeaderProps {
   machine: MachineInfo
@@ -7,6 +9,8 @@ interface IncidentHeaderProps {
   backendConnected: boolean
   usingMockData: boolean
   authUser?: AuthUser | null
+  theme?: ThemeMode
+  onToggleTheme?: () => void
   onSignOut?: () => void
   onSelectMachine: (machineId: string) => void
 }
@@ -25,6 +29,8 @@ export function IncidentHeader({
   backendConnected,
   usingMockData,
   authUser,
+  theme = 'dark',
+  onToggleTheme,
   onSignOut,
   onSelectMachine,
 }: IncidentHeaderProps) {
@@ -89,6 +95,8 @@ export function IncidentHeader({
             {alarm ? `Alarm ${alarm.alarm_code} · ${alarm.title}` : machine.model}
           </div>
         </div>
+
+        {onToggleTheme && <ThemeToggle theme={theme} onToggle={onToggleTheme} />}
 
         {authUser && onSignOut && (
           <div className="header-user-block">

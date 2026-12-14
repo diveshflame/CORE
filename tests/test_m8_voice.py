@@ -27,7 +27,9 @@ from backend.app.services.voice_live import (
     GeminiLiveVoiceAdapter,
     VoiceTurnGuard,
     build_live_connect_config,
+    is_likely_noise_hallucination,
     readback_matches,
+    sanitize_voice_transcript,
 )
 from backend.db.models import (
     AuditEvent,
@@ -916,3 +918,78 @@ def test_m8_voice_never_approves_by_default_returns_fixed_reply_and_skips_agent(
         app.dependency_overrides.pop(get_agent_runner, None)
         app.dependency_overrides.pop(get_live_voice_adapter_factory, None)
         _cleanup(work_order_ids=[wo_id], session_ids=[sid])
+
+
+
+def test_noise_transcript_sanitization_and_hallucination_guard() -> None:
+    assert sanitize_voice_transcript("  [music] <noise> K-402 alarm E-914 ♪  ") == "K-402 alarm E-914"
+    assert sanitize_voice_transcript("[music] (background noise) ♪") == ""
+
+    # Non-Latin / noise-only hallucinations must be rejected
+    assert is_likely_noise_hallucination("") is True
+    assert is_likely_noise_hallucination("[music] <noise>") is True
+    assert is_likely_noise_hallucination("مرحبا") is True
+    assert is_likely_noise_hallucination("안녕하세요") is True
+    assert is_likely_noise_hallucination("नमस्ते") is True
+
+    # Valid short and normal English utterances must pass
+    assert is_likely_noise_hallucination("yes") is False
+    assert is_likely_noise_hallucination("K-402") is False
+    assert is_likely_noise_hallucination("E-914") is False
+    assert is_likely_noise_hallucination("CNC K-402 threw alarm E-914") is False
+
+    hinted_cfg = build_live_connect_config(include_transcription_hints=True)
+    assert hinted_cfg.input_audio_transcription is not None
+    assert hinted_cfg.input_audio_transcription.language_codes == ["en-US"]
+    assert hinted_cfg.input_audio_transcription.custom_vocabulary is not None
+    assert "K-402" in hinted_cfg.input_audio_transcription.custom_vocabulary
+
+
+def test_voice_ws_rejects_non_english_noise_hallucination_without_calling_agent() -> None:
+    sid = "m8-test-noise-hallucination"
+    _cleanup(session_ids=[sid])
+    agent_calls = {"count": 0}
+
+    async def spy_runner(*_args: Any, **_kwargs: Any) -> AgentTurnResult:
+        agent_calls["count"] += 1
+        raise AssertionError("ADK agent must NOT be called for noise hallucinations")
+
+    fake_adapter = FakeLiveVoiceAdapter(
+        scripted_turns=[
+            [{"type": "input_transcript", "text": "مرحبا", "is_final": True}],
+            [{"type": "input_transcript", "text": "[music] ♪", "is_final": True}],
+        ]
+    )
+    app.dependency_overrides[get_agent_runner] = lambda: spy_runner
+    app.dependency_overrides[get_live_voice_adapter_factory] = lambda: (lambda: fake_adapter)
+    client = TestClient(app)
+    try:
+        with client.websocket_connect(f"/api/voice/{sid}?machine_id=K-402") as ws:
+            assert ws.receive_json()["type"] == "session_ready"
+
+            # Turn 1: non-Latin noise hallucination -> NOISY_AUDIO
+            ws.send_json({"type": "activity_start"})
+            assert ws.receive_json()["type"] == "ptt_started"
+            ws.send_json({"type": "activity_end"})
+            ev1 = ws.receive_json()
+            while ev1["type"] == "input_transcript":
+                ev1 = ws.receive_json()
+            assert ev1["type"] == "error"
+            assert ev1["code"] == "NOISY_AUDIO"
+
+            # Turn 2: pure music/noise tag -> NO_TRANSCRIPT
+            ws.send_json({"type": "activity_start"})
+            assert ws.receive_json()["type"] == "ptt_started"
+            ws.send_json({"type": "activity_end"})
+            ev2 = ws.receive_json()
+            while ev2["type"] == "input_transcript":
+                ev2 = ws.receive_json()
+            assert ev2["type"] == "error"
+            assert ev2["code"] == "NO_TRANSCRIPT"
+
+        assert agent_calls["count"] == 0
+        assert fake_adapter.spoken_texts == []
+    finally:
+        app.dependency_overrides.pop(get_agent_runner, None)
+        app.dependency_overrides.pop(get_live_voice_adapter_factory, None)
+        _cleanup(session_ids=[sid])
